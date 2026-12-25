@@ -1,0 +1,44 @@
+====================================================================================================================
+NEON HOAGIE REGRESSION ML — CHIEF PENSION FUND PRODUCTION TRAINING (2026-12-13 11:39:04)
+====================================================================================================================
+Universe : 37 Symbols | Guarded Setups (07:00-19:59): 37,035 [2020-01-02 .. 2026-12-12]
+Model    : Quad_XGB_LGB_CB_MFE (20 Boosters: 5x XGB-Mono + 5x LGBM-Mono + 5x CatBoost + 5x LGBM-MFE)
+Exits    : 2-Stage Asymmetric Profit Lock (BE@+1.0R +0.02R -> Lock+1.0R@+2.0R -> EOD 23:00)
+Holdout  : Strict Untouched Final Holdout >= 2026-01-01
+
+====================================================================================================================
+STAGE 2: STRICTLY UNTOUCHED FINAL 2026 OOS HOLDOUT (2026-01-01 .. 2026-12-12)
+====================================================================================================================
+  OOS Build Split: Train=28,969 [2020-01-02..2025-05-31] | Val=3,023 [2025-06-03..2025-12-29] | UNSEEN 2026=4,977 [2026-01-02..2026-12-12]
+
+  [STRICT UNSEEN 2026 HOLDOUT] Setups=4,977 | RankIC(LK2)=+0.0429 | RankIC(TP25)=+0.0366 | RankIC(MFE)=+0.2563
+  Tier / Exit Strategy                     |     N |   WR% |    AvgR |    SumR |    PF | DD(R) |   Cal |  Shrp |     t |   Ret% |   DD%
+  --------------------------------------------------------------------------------------------------------------------
+  Unfiltered Baseline (BE1+Lock2+EOD)      |  2981 |  49.1 | +0.0224 |   +66.7 |  1.05 |  44.5 |  1.50 | +0.51 | +0.91 | +30.7% | 22.1%
+  Top-5% Strict + FXBuf (BE1+Lock2+EOD)    |   219 |  51.6 | +0.0589 |   +12.9 |  1.13 |  15.4 |  0.84 | +0.59 | +0.66 |  +6.2% |  7.4%
+  Top-8% Champion + FXBuf (BE1+Lock2+EOD)  |   356 |  48.6 | +0.0593 |   +21.1 |  1.13 |  17.0 |  1.24 | +0.41 | +0.75 | +10.1% |  8.2%
+  Top-10% Active + FXBuf (BE1+Lock2+EOD)   |   437 |  49.7 | +0.0554 |   +24.2 |  1.12 |  16.9 |  1.43 | +0.44 | +0.80 | +11.6% |  8.3%
+  Top-8% Champion + FXBuf (BE1+2.5R+EOD)   |   356 |  48.6 | +0.0046 |    +1.6 |  1.01 |  24.5 |  0.07 | -0.05 | +0.07 |  +0.1% | 11.8%
+  Top-5% Strict + FXBuf (BE1+2.5R+EOD)     |   219 |  51.6 | +0.0299 |    +6.5 |  1.07 |  18.9 |  0.35 | +0.31 | +0.36 |  +2.9% |  9.1%
+  Top-8% Champion + FXBuf (BE1+Lk2+3R)     |   356 |  48.6 | +0.0560 |   +19.9 |  1.12 |  17.0 |  1.17 | +0.57 | +0.81 |  +9.7% |  9.1%
+  Top-8% Champion + FXBuf (Fixed 3R+EOD)   |   356 |  36.2 | +0.0648 |   +23.1 |  1.11 |  22.3 |  1.03 | +0.55 | +0.82 | +11.1% | 10.7%
+
+  Per-Asset-Class Breakdown (Top-8% Champion + FXBuf | BE1+Lock2+EOD):
+    crypto    : N=  59 | WR= 49.1% | AvgR=+0.5457 | SumR= +32.2R | PF=2.27 | DD= 4.1R
+    energy    : N=  88 | WR= 44.3% | AvgR=-0.1056 | SumR=  -9.3R | PF=0.80 | DD=15.0R
+    fx_jpy    : N=   5 | WR= 20.0% | AvgR=-0.1082 | SumR=  -0.5R | PF=0.86 | DD= 2.0R
+    fx_major  : N=  17 | WR= 58.8% | AvgR=+0.0689 | SumR=  +1.2R | PF=1.18 | DD= 4.0R
+    index     : N= 140 | WR= 50.7% | AvgR=-0.0045 | SumR=  -0.6R | PF=0.99 | DD=15.1R
+    metal     : N=  47 | WR= 48.9% | AvgR=-0.0380 | SumR=  -1.8R | PF=0.91 | DD= 5.1R
+
+  Monthly Consistency: 7/12 positive months (58.3%)
+    2026-01:+11.7R(33) | 2026-02:-2.1R(43) | 2026-03:+1.6R(31) | 2026-04:-2.8R(51) | 2026-05:-0.8R(30) | 2026-06:+14.3R(28) | 2026-07:-8.1R(22) | 2026-08:+1.9R(25) | 2026-09:+5.8R(22) | 2026-10:+3.4R(25) | 2026-11:+2.0R(30) | 2026-12:-5.9R(16)
+  Top Symbols   : BTCUSD(+23.1R,n=41), NAS100(+10.2R,n=32), ETHUSD(+9.1R,n=18), SPX500(+3.7R,n=34), GER40(+3.3R,n=16), GBPJPY(+1.5R,n=3), USDJPY(+1.3R,n=11), USDCHF(+1.0R,n=1)
+  Bottom Symbols: XAGUSD(-1.1R,n=6), EURUSD(-1.2R,n=4), BRENT(-3.9R,n=41), WTI(-5.4R,n=47), US30(-17.7R,n=58)
+
+====================================================================================================================
+STAGE 3: LIVE PRODUCTION 5-SEED REFIT (20 BOOSTERS)
+====================================================================================================================
+  Prod Build Split: Train=33,914 [2020-01-02..2026-05-05] | Val=2,971 [2026-05-08..2026-12-04]
+
+Saved OOS & Production models + metadata -> C:\Users\ebach\AppData\Roaming\MetaQuotes\Terminal\D3966AA92A61BDC959A1092A330FDFD3\MQL5\Experts\neon hoagie\models\model_meta.json in 77.7s.
