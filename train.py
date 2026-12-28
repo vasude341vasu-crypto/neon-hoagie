@@ -54,11 +54,87 @@ SESSION_END_HOUR = 19
 FX_CROSS_BUFFER = 0.45
 
 ENSEMBLE_WEIGHTS = {
-    "xgb": 0.35,
+    "xgb": 0.25,
     "lgb": 0.25,
     "cb": 0.25,
-    "mfe": 0.15,
+    "mfe": 0.25,
 }
+
+# Switchable Scoring & Calibration Profiles (all validated strictly on < 2026-01-01 WF folds)
+SCORE_PROFILES = {
+    "hyb50_eq": {
+        "label": "W5_Hyb50+EqQuad (25/25/25/25)",
+        "weights": {"xgb": 0.25, "lgb": 0.25, "cb": 0.25, "mfe": 0.25},
+        "alpha_ac": 0.50,
+    },
+    "perac_himfe": {
+        "label": "W7_PerACZ+HiMFE (25/20/20/35)",
+        "weights": {"xgb": 0.25, "lgb": 0.20, "cb": 0.20, "mfe": 0.35},
+        "alpha_ac": 1.00,
+    },
+    "global_legacy": {
+        "label": "A0_Global_Legacy (35/25/25/15)",
+        "weights": {"xgb": 0.35, "lgb": 0.25, "cb": 0.25, "mfe": 0.15},
+        "alpha_ac": 0.00,
+    },
+}
+DEFAULT_PROFILE = "hyb50_eq"
+AC_SHRINK_MIN_N = 80
+
+
+def compute_ac_stats(vals: np.ndarray, acs: np.ndarray, min_n: int = AC_SHRINK_MIN_N) -> Dict[int, Tuple[float, float]]:
+    """Compute per-asset-class (mu, sd) shrunk toward global stats when validation count < min_n."""
+    g_mu = float(np.mean(vals))
+    g_sd = max(float(np.std(vals)), 1e-9)
+    out: Dict[int, Tuple[float, float]] = {}
+    for ac in range(len(C.ASSET_CODES)):
+        m = (acs == ac)
+        n = int(m.sum())
+        if n == 0:
+            out[ac] = (g_mu, g_sd)
+            continue
+        w = min(1.0, n / float(min_n))
+        mu = w * float(np.mean(vals[m])) + (1.0 - w) * g_mu
+        sd = w * max(float(np.std(vals[m])), 1e-9) + (1.0 - w) * g_sd
+        out[ac] = (mu, max(sd, 1e-9))
+    return out
+
+
+def compute_profile_score(
+    px: np.ndarray,
+    pl: np.ndarray,
+    pc: np.ndarray,
+    pm: np.ndarray,
+    acs: np.ndarray,
+    cal: dict,
+    profile: str = DEFAULT_PROFILE,
+) -> np.ndarray:
+    """Compute exact composite score for any switchable profile (`hyb50_eq`, `perac_himfe`, `global_legacy`)."""
+    cfg = SCORE_PROFILES[profile]
+    w = cfg["weights"]
+    alpha = float(cfg["alpha_ac"])
+
+    z_g = (
+        w["xgb"] * zscore(px, cal["xgb_mu"], cal["xgb_sd"])
+        + w["lgb"] * zscore(pl, cal["lgb_mu"], cal["lgb_sd"])
+        + w["cb"]  * zscore(pc, cal["cb_mu"],  cal["cb_sd"])
+        + w["mfe"] * zscore(pm, cal["mfe_mu"], cal["mfe_sd"])
+    )
+    if alpha <= 0.0:
+        return z_g
+
+    ac_map = {int(row["ac"]): row for row in cal["ac_cal"]}
+    z_ac = np.zeros_like(z_g, dtype=np.float64)
+    for ac_i, row in ac_map.items():
+        m = (acs == ac_i)
+        if np.any(m):
+            z_ac[m] = (
+                w["xgb"] * zscore(px[m], row["xgb_mu"], row["xgb_sd"])
+                + w["lgb"] * zscore(pl[m], row["lgb_mu"], row["lgb_sd"])
+                + w["cb"]  * zscore(pc[m], row["cb_mu"],  row["cb_sd"])
+                + w["mfe"] * zscore(pm[m], row["mfe_mu"], row["mfe_sd"])
+            )
+    return (1.0 - alpha) * z_g + alpha * z_ac
 
 
 def parse_end_date(raw: str) -> pd.Timestamp | None:
@@ -175,13 +251,20 @@ def fit_quad_bundle(tr: pd.DataFrame, va: pd.DataFrame, seeds: List[int] = SEEDS
         lgb_iters.append(it1)
         va_lgb.append(ml.predict(Xva, num_iteration=it1))
 
-        # 3. CatBoost Oblivious-Tree RMSE Direct-EV
+        # 3. CatBoost Oblivious-Tree RMSE Direct-EV (with 40-tree floor matching XGBoost/LightGBM)
         mc = CatBoostRegressor(
             loss_function="RMSE", iterations=1400, learning_rate=0.025,
             depth=5, l2_leaf_reg=30.0, random_strength=2.0, subsample=0.80,
             early_stopping_rounds=100, random_seed=s, thread_count=-1, verbose=False,
         )
         mc.fit(Xtr, y_ev_tr, sample_weight=w_tr, eval_set=(Xva, y_ev_va), verbose=False)
+        if int(mc.tree_count_) < 40:
+            mc = CatBoostRegressor(
+                loss_function="RMSE", iterations=40, learning_rate=0.025,
+                depth=5, l2_leaf_reg=30.0, random_strength=2.0, subsample=0.80,
+                random_seed=s, thread_count=-1, verbose=False,
+            )
+            mc.fit(Xtr, y_ev_tr, sample_weight=w_tr, verbose=False)
         cb_models.append(mc)
         va_cb.append(mc.predict(Xva))
 
@@ -199,6 +282,23 @@ def fit_quad_bundle(tr: pd.DataFrame, va: pd.DataFrame, seeds: List[int] = SEEDS
     pc_va = np.mean(va_cb, axis=0)
     pm_va = np.mean(va_mfe, axis=0)
 
+    ac_va = va["asset_code"].to_numpy(dtype=np.int32)
+    st_x = compute_ac_stats(px_va, ac_va)
+    st_l = compute_ac_stats(pl_va, ac_va)
+    st_c = compute_ac_stats(pc_va, ac_va)
+    st_m = compute_ac_stats(pm_va, ac_va)
+    ac_cal = [
+        {
+            "ac": int(ac_i),
+            "name": C.ASSET_CODES[ac_i],
+            "xgb_mu": st_x[ac_i][0], "xgb_sd": st_x[ac_i][1],
+            "lgb_mu": st_l[ac_i][0], "lgb_sd": st_l[ac_i][1],
+            "cb_mu":  st_c[ac_i][0], "cb_sd":  st_c[ac_i][1],
+            "mfe_mu": st_m[ac_i][0], "mfe_sd": st_m[ac_i][1],
+        }
+        for ac_i in range(len(C.ASSET_CODES))
+    ]
+
     cal = {
         "xgb_mu": float(np.mean(px_va)), "xgb_sd": float(np.std(px_va)),
         "lgb_mu": float(np.mean(pl_va)), "lgb_sd": float(np.std(pl_va)),
@@ -206,16 +306,20 @@ def fit_quad_bundle(tr: pd.DataFrame, va: pd.DataFrame, seeds: List[int] = SEEDS
         "mfe_mu": float(np.mean(pm_va)), "mfe_sd": float(np.std(pm_va)),
         "weights": ENSEMBLE_WEIGHTS,
         "fx_cross_buffer": FX_CROSS_BUFFER,
+        "default_profile": DEFAULT_PROFILE,
+        "ac_cal": ac_cal,
+        "profiles": {},
     }
-    score_va = (
-        ENSEMBLE_WEIGHTS["xgb"] * zscore(px_va, cal["xgb_mu"], cal["xgb_sd"])
-        + ENSEMBLE_WEIGHTS["lgb"] * zscore(pl_va, cal["lgb_mu"], cal["lgb_sd"])
-        + ENSEMBLE_WEIGHTS["cb"]  * zscore(pc_va, cal["cb_mu"],  cal["cb_sd"])
-        + ENSEMBLE_WEIGHTS["mfe"] * zscore(pm_va, cal["mfe_mu"], cal["mfe_sd"])
-    )
-    cal["threshold_top5"] = float(np.quantile(score_va, 0.95))
-    cal["threshold_top8"] = float(np.quantile(score_va, 0.92))
-    cal["threshold_top10"] = float(np.quantile(score_va, 0.90))
+    for pname in SCORE_PROFILES:
+        sc_p = compute_profile_score(px_va, pl_va, pc_va, pm_va, ac_va, cal, profile=pname)
+        cal["profiles"][pname] = {
+            "threshold_top5":  float(np.quantile(sc_p, 0.95)),
+            "threshold_top8":  float(np.quantile(sc_p, 0.92)),
+            "threshold_top10": float(np.quantile(sc_p, 0.90)),
+        }
+    cal["threshold_top5"]  = cal["profiles"][DEFAULT_PROFILE]["threshold_top5"]
+    cal["threshold_top8"]  = cal["profiles"][DEFAULT_PROFILE]["threshold_top8"]
+    cal["threshold_top10"] = cal["profiles"][DEFAULT_PROFILE]["threshold_top10"]
     cal["train_start"] = str(tr["date"].min().date())
     cal["train_end"] = str(tr["date"].max().date())
     cal["val_start"] = str(va["date"].min().date())
@@ -234,21 +338,22 @@ def fit_quad_bundle(tr: pd.DataFrame, va: pd.DataFrame, seeds: List[int] = SEEDS
 
 def predict_quad_bundle(bundle: dict, df: pd.DataFrame) -> dict:
     X = df[FEATURES].to_numpy(dtype=np.float32)
+    acs = df["asset_code"].to_numpy(dtype=np.int32)
     cal = bundle["cal"]
     w = cal["weights"]
     px = np.mean([m.predict(X) for m in bundle["xgb_models"]], axis=0)
     pl = np.mean([m.predict(X, num_iteration=it) for m, it in zip(bundle["lgb_models"], bundle["lgb_iters"])], axis=0)
     pc = np.mean([m.predict(X) for m in bundle["cb_models"]], axis=0)
     pm = np.mean([m.predict(X, num_iteration=it) for m, it in zip(bundle["mfe_models"], bundle["mfe_iters"])], axis=0)
-    score = (
-        w["xgb"] * zscore(px, cal["xgb_mu"], cal["xgb_sd"])
-        + w["lgb"] * zscore(pl, cal["lgb_mu"], cal["lgb_sd"])
-        + w["cb"]  * zscore(pc, cal["cb_mu"],  cal["cb_sd"])
-        + w["mfe"] * zscore(pm, cal["mfe_mu"], cal["mfe_sd"])
-    )
+    sc_hyb = compute_profile_score(px, pl, pc, pm, acs, cal, profile="hyb50_eq")
+    sc_pac = compute_profile_score(px, pl, pc, pm, acs, cal, profile="perac_himfe")
+    sc_glb = compute_profile_score(px, pl, pc, pm, acs, cal, profile="global_legacy")
     pred_ev_raw = (w["xgb"] * px + w["lgb"] * pl + w["cb"] * pc) / (w["xgb"] + w["lgb"] + w["cb"])
     return {
-        "score": score,
+        "score": sc_hyb,
+        "score_hyb50": sc_hyb,
+        "score_perac": sc_pac,
+        "score_global": sc_glb,
         "pred_ev_xgb": px,
         "pred_ev_lgb": pl,
         "pred_ev_cb": pc,
@@ -374,11 +479,15 @@ def main():
             pr = predict_quad_bundle(bun, oo)
             part = oo.copy()
             part["fold"] = fname
-            part["score"] = pr["score"]
+            part["score"] = pr["score_hyb50"]
+            part["score_perac"] = pr["score_perac"]
+            part["score_global"] = pr["score_global"]
             part["pred_mfe"] = pr["pred_mfe"]
-            part["th5"] = bun["cal"]["threshold_top5"]
-            part["th8"] = bun["cal"]["threshold_top8"]
-            part["th10"] = bun["cal"]["threshold_top10"]
+            part["th5"] = bun["cal"]["profiles"]["hyb50_eq"]["threshold_top5"]
+            part["th8"] = bun["cal"]["profiles"]["hyb50_eq"]["threshold_top8"]
+            part["th10"] = bun["cal"]["profiles"]["hyb50_eq"]["threshold_top10"]
+            part["th8_perac"] = bun["cal"]["profiles"]["perac_himfe"]["threshold_top8"]
+            part["th8_global"] = bun["cal"]["profiles"]["global_legacy"]["threshold_top8"]
             wf_parts.append(part)
 
             # Print fold quick summary
@@ -392,14 +501,15 @@ def main():
         log("\n  Pooled 3-Year Walk-Forward OOS Summary (2023-01 .. 2025-12, per-fold calibrated thresholds):")
         for lbl, m, rcol in [
             ("Unfiltered Baseline (BE1+Lock2+EOD)", np.ones(len(wf_df), bool), "R_be1_lk2_eod"),
-            ("Top-5% Strict + FXBuf (BE1+Lock2+EOD)", wf_df["score"] >= (wf_df["th5"] + fxb_wf), "R_be1_lk2_eod"),
-            ("Top-8% Champion + FXBuf (BE1+Lock2+EOD)", wf_df["score"] >= (wf_df["th8"] + fxb_wf), "R_be1_lk2_eod"),
-            ("Top-10% Active + FXBuf (BE1+Lock2+EOD)", wf_df["score"] >= (wf_df["th10"] + fxb_wf), "R_be1_lk2_eod"),
-            ("Top-8% Champion + FXBuf (BE1+2.5R+EOD)", wf_df["score"] >= (wf_df["th8"] + fxb_wf), "R_be1_tp25_eod"),
+            ("W5 Hyb50+EqQuad Top-5% (BE1+Lock2+EOD)", wf_df["score"] >= (wf_df["th5"] + fxb_wf), "R_be1_lk2_eod"),
+            ("W5 Hyb50+EqQuad Top-8% (BE1+Lock2+EOD)", wf_df["score"] >= (wf_df["th8"] + fxb_wf), "R_be1_lk2_eod"),
+            ("W5 Hyb50+EqQuad Top-10% (BE1+Lock2+EOD)", wf_df["score"] >= (wf_df["th10"] + fxb_wf), "R_be1_lk2_eod"),
+            ("W7 PerACZ+HiMFE Top-8% (BE1+Lock2+EOD)", wf_df["score_perac"] >= (wf_df["th8_perac"] + fxb_wf), "R_be1_lk2_eod"),
+            ("A0 Global Legacy Top-8% (BE1+Lock2+EOD)", wf_df["score_global"] >= (wf_df["th8_global"] + fxb_wf), "R_be1_lk2_eod"),
         ]:
             _, st = simulate_pension_portfolio(wf_df, m, rcol, "exit_eod_time")
-            log(f"    {lbl:40s}: N={st['trades']:4d} | WR={st['win_pct']:5.1f}% | AvgR={st['avg_r']:+.4f} | SumR={st['total_r']:+7.1f}R | PF={st['pf']:.2f} | DD={st['max_dd']:4.1f}R | Cal={st['calmar']:4.2f} | Shrp={st['sharpe']:+.2f} | t={st['tstat']:+.2f} | Ret={st['ret_pct']:+5.1f}% | DD%={st['max_dd_pct']:4.1f}%")
-            if lbl == "Top-8% Champion + FXBuf (BE1+Lock2+EOD)":
+            log(f"    {lbl:42s}: N={st['trades']:4d} | WR={st['win_pct']:5.1f}% | AvgR={st['avg_r']:+.4f} | SumR={st['total_r']:+7.1f}R | PF={st['pf']:.2f} | DD={st['max_dd']:4.1f}R | Cal={st['calmar']:4.2f} | Shrp={st['sharpe']:+.2f} | t={st['tstat']:+.2f} | Ret={st['ret_pct']:+5.1f}% | DD%={st['max_dd_pct']:4.1f}%")
+            if lbl == "W5 Hyb50+EqQuad Top-8% (BE1+Lock2+EOD)":
                 wf_summary = st
 
     # =========================================================================
@@ -429,10 +539,20 @@ def main():
 
     if len(te_2026) > 0:
         pr_2026 = predict_quad_bundle(oos_bundle, te_2026)
-        oos_2026_report = print_tier_table(te_2026, pr_2026, oos_bundle["cal"], "STRICT UNSEEN 2026 HOLDOUT", log)
+        oos_2026_report = print_tier_table(te_2026, pr_2026, oos_bundle["cal"], "STRICT UNSEEN 2026 HOLDOUT [W5_Hyb50+EqQuad]", log)
 
-        # Also save 2026 trade log CSV for full auditability
+        # Print side-by-side 2026 OOS comparison across all 3 switchable profiles
         fxb_26 = np.where(te_2026["asset_class"] == "fx_cross", FX_CROSS_BUFFER, 0.0)
+        log("\n  Switchable Profile Comparison on Strictly Unseen 2026 Holdout (Top-8% + FXBuf | BE1+Lock2+EOD):")
+        oos_profiles_summary = {}
+        for pname, sc_key in [("hyb50_eq", "score_hyb50"), ("perac_himfe", "score_perac"), ("global_legacy", "score_global")]:
+            th8_p = oos_bundle["cal"]["profiles"][pname]["threshold_top8"]
+            t_p, st_p = simulate_pension_portfolio(te_2026, pr_2026[sc_key] >= (th8_p + fxb_26), "R_be1_lk2_eod", "exit_eod_time")
+            exc_p = t_p[t_p["asset_code"] != 4]
+            exc_r = float(exc_p["R_be1_lk2_eod"].sum()) if len(exc_p) else 0.0
+            oos_profiles_summary[pname] = dict(st_p, ex_crypto_r=round(exc_r, 2))
+            log(f"    {SCORE_PROFILES[pname]['label']:34s}: N={st_p['trades']:3d} | WR={st_p['win_pct']:5.1f}% | SumR={st_p['total_r']:+6.1f}R | PF={st_p['pf']:.2f} | Cal={st_p['calmar']:4.2f} | Shrp={st_p['sharpe']:+.2f} | Ret={st_p['ret_pct']:+5.1f}% | DD={st_p['max_dd_pct']:4.1f}% | ExCrypto={exc_r:+5.1f}R")
+        oos_2026_report["switchable_profiles"] = oos_profiles_summary
         t26_df, _ = simulate_pension_portfolio(
             te_2026.assign(score=pr_2026["score"], pred_ev=pr_2026["pred_ev_raw"], pred_mfe=pr_2026["pred_mfe"]),
             pr_2026["score"] >= (oos_bundle["cal"]["threshold_top8"] + fxb_26),
@@ -471,6 +591,15 @@ def main():
 
     prod_bundle = fit_quad_bundle(tr_prod, va_prod, SEEDS_5)
     save_quad_bundle(prod_bundle, "prod")
+
+    # Preserve previous WF summary if `--skip-wf` was used
+    if wf_summary is None and os.path.exists(C.META_FILE):
+        try:
+            with open(C.META_FILE, "r", encoding="utf-8") as fh:
+                prev_meta = json.load(fh)
+            wf_summary = prev_meta.get("wf_2023_2025_summary")
+        except Exception:
+            pass
 
     # Save complete metadata JSON for `to_onnx.py`
     meta = {

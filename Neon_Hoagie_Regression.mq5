@@ -1,6 +1,6 @@
 //+------------------------------------------------------------------+
 //| Neon_Hoagie_Regression.mq5                                       |
-//| Chief Pension Fund Multi-Asset Hoagie Regression ONNX EA (v1.30) |
+//| Chief Pension Fund Multi-Asset Hoagie Regression ONNX EA (v1.40) |
 //|                                                                  |
 //| Dynamic Zero-Recompilation Architecture:                         |
 //|  * Evaluates 4 Fused 5-Seed Regression ONNX Models natively:     |
@@ -16,7 +16,7 @@
 //|    FX currency & asset-class caps, daily drawdown circuit breaker|
 //+------------------------------------------------------------------+
 #property copyright "Neon Hoagie Regression ML — Chief Pension Fund EA"
-#property version   "1.30"
+#property version   "1.40"
 #property strict
 #property description "37-Symbol H1->M5 Hoagie Breakout | Turbo Tester + 4-Head Quad Regression ONNX + Pension-Fund Risk Engine."
 
@@ -52,8 +52,16 @@ enum ENUM_SELECTIVITY
    SELECT_CUSTOM        = 3  // Custom Composite Score Threshold (InpCustomThreshold)
   };
 
+enum ENUM_SCORE_PROFILE
+  {
+   SCORE_HYB50_EQQUAD  = 0, // W5: Hybrid 50/50 + Equal Quad (25/25/25/25) [Default]
+   SCORE_PERAC_HIMFE   = 1, // W7: Per-Asset-Class Z + High MFE (25/20/20/35) [Max Sharpe]
+   SCORE_GLOBAL_LEGACY = 2  // A0: Legacy Global Z-Score (35/25/25/15)
+  };
+
 input group "=== Dynamic ONNX Bundle & Strategy Mode ==="
-input ENUM_MODEL_BUILD  InpModelBuild          = DEFAULT_MODEL_BUILD;    // Dynamic ONNX Bundle to Load
+input ENUM_MODEL_BUILD   InpModelBuild         = DEFAULT_MODEL_BUILD;    // Dynamic ONNX Bundle to Load
+input ENUM_SCORE_PROFILE InpScoreProfile       = SCORE_HYB50_EQQUAD;     // Scoring & Calibration Profile Switch
 input bool              InpHotReloadOnRetrain  = true;                   // Auto Hot-Reload ONNX After Retraining
 input int               InpHotReloadCheckSec   = 60;                     // Hot-Reload Disk Check Interval (sec)
 input bool              InpTrade               = true;                   // Enable Live / Tester Order Execution
@@ -132,14 +140,22 @@ struct ParsedMeta
    string            train_start;
    string            train_end;
    double            th_top5, th_top8, th_top10;
+   double            th_hyb50_5, th_hyb50_8, th_hyb50_10;
+   double            th_perac_5, th_perac_8, th_perac_10;
+   double            th_global_5, th_global_8, th_global_10;
    double            fx_cross_buf;
    double            w_xgb, w_lgb, w_cb, w_mfe;
    double            xgb_mu, xgb_sd, lgb_mu, lgb_sd, cb_mu, cb_sd, mfe_mu, mfe_sd;
+   double            ac_xgb_mu[7], ac_xgb_sd[7], ac_lgb_mu[7], ac_lgb_sd[7];
+   double            ac_cb_mu[7],  ac_cb_sd[7],  ac_mfe_mu[7], ac_mfe_sd[7];
+   bool              has_ac_cal;
    int               sess_start_h, sess_end_h, eod_close_h;
    int               min_inside, max_lookback;
    double            max_spr_r, max_gap_r;
    double            def_be_r, def_be_buf_r, def_lk2_trig, def_lk2_prof, def_tp_r;
+   int               st_ac;
    double            st_xgb, st_lgb, st_cb, st_mfe, st_score;
+   double            st_score_hyb50, st_score_perac, st_score_global;
    float             st_x[];
    string            sym_base[];
    string            sym_broker[];
@@ -331,14 +347,25 @@ bool ParseMetaCsv(const string relPath, int cflag, ParsedMeta &m)
    m.nfeat = NH_DEFAULT_NFEAT; m.nsym = 0;
    m.holdout_start = "2026.01.01"; m.train_start = ""; m.train_end = "";
    m.th_top5 = 1.0; m.th_top8 = 0.8; m.th_top10 = 0.7; m.fx_cross_buf = 0.45;
-   m.w_xgb = 0.35; m.w_lgb = 0.25; m.w_cb = 0.25; m.w_mfe = 0.15;
+   m.th_hyb50_5 = 1.0; m.th_hyb50_8 = 0.8; m.th_hyb50_10 = 0.7;
+   m.th_perac_5 = 1.0; m.th_perac_8 = 0.8; m.th_perac_10 = 0.7;
+   m.th_global_5 = 1.0; m.th_global_8 = 0.8; m.th_global_10 = 0.7;
+   m.w_xgb = 0.25; m.w_lgb = 0.25; m.w_cb = 0.25; m.w_mfe = 0.25;
    m.xgb_mu = 0; m.xgb_sd = 1; m.lgb_mu = 0; m.lgb_sd = 1;
    m.cb_mu = 0; m.cb_sd = 1; m.mfe_mu = 0; m.mfe_sd = 1;
+   m.has_ac_cal = false;
+   for(int a = 0; a < 7; a++)
+     {
+      m.ac_xgb_mu[a] = 0; m.ac_xgb_sd[a] = 1; m.ac_lgb_mu[a] = 0; m.ac_lgb_sd[a] = 1;
+      m.ac_cb_mu[a]  = 0; m.ac_cb_sd[a]  = 1; m.ac_mfe_mu[a] = 0; m.ac_mfe_sd[a] = 1;
+     }
    m.sess_start_h = 7; m.sess_end_h = 19; m.eod_close_h = 23;
    m.min_inside = 2; m.max_lookback = 12;
    m.max_spr_r = 0.20; m.max_gap_r = 0.25;
    m.def_be_r = 1.0; m.def_be_buf_r = 0.02; m.def_lk2_trig = 2.0; m.def_lk2_prof = 1.0; m.def_tp_r = 0.0;
+   m.st_ac = 0;
    m.st_xgb = 0; m.st_lgb = 0; m.st_cb = 0; m.st_mfe = 0; m.st_score = 0;
+   m.st_score_hyb50 = 0; m.st_score_perac = 0; m.st_score_global = 0;
    ArrayResize(m.st_x, 0); ArrayResize(m.sym_base, 0);
    ArrayResize(m.sym_broker, 0); ArrayResize(m.sym_asset, 0); ArrayResize(m.sym_psy, 0);
 
@@ -368,6 +395,18 @@ bool ParseMetaCsv(const string relPath, int cflag, ParsedMeta &m)
          m.sym_psy[idx]    = StringToDouble(p[5]);
          if(idx + 1 > m.nsym) m.nsym = idx + 1;
         }
+      else if(k == "AC_CAL" && cnt >= 10)
+        {
+         int ac = (int)StringToInteger(p[1]);
+         if(ac >= 0 && ac < 7)
+           {
+            m.ac_xgb_mu[ac] = StringToDouble(p[2]); m.ac_xgb_sd[ac] = StringToDouble(p[3]);
+            m.ac_lgb_mu[ac] = StringToDouble(p[4]); m.ac_lgb_sd[ac] = StringToDouble(p[5]);
+            m.ac_cb_mu[ac]  = StringToDouble(p[6]); m.ac_cb_sd[ac]  = StringToDouble(p[7]);
+            m.ac_mfe_mu[ac] = StringToDouble(p[8]); m.ac_mfe_sd[ac] = StringToDouble(p[9]);
+            m.has_ac_cal = true;
+           }
+        }
       else if(k == "SELFTEST_X" && cnt >= 2)
         {
          ArrayResize(m.st_x, cnt - 1);
@@ -387,6 +426,15 @@ bool ParseMetaCsv(const string relPath, int cflag, ParsedMeta &m)
          else if(k == "threshold_top5")    m.th_top5      = StringToDouble(v);
          else if(k == "threshold_top8")    m.th_top8      = StringToDouble(v);
          else if(k == "threshold_top10")   m.th_top10     = StringToDouble(v);
+         else if(k == "th_hyb50_top5")     m.th_hyb50_5   = StringToDouble(v);
+         else if(k == "th_hyb50_top8")     m.th_hyb50_8   = StringToDouble(v);
+         else if(k == "th_hyb50_top10")    m.th_hyb50_10  = StringToDouble(v);
+         else if(k == "th_perac_top5")     m.th_perac_5   = StringToDouble(v);
+         else if(k == "th_perac_top8")     m.th_perac_8   = StringToDouble(v);
+         else if(k == "th_perac_top10")    m.th_perac_10  = StringToDouble(v);
+         else if(k == "th_global_top5")    m.th_global_5  = StringToDouble(v);
+         else if(k == "th_global_top8")    m.th_global_8  = StringToDouble(v);
+         else if(k == "th_global_top10")   m.th_global_10 = StringToDouble(v);
          else if(k == "fx_cross_buffer")   m.fx_cross_buf = StringToDouble(v);
          else if(k == "w_xgb")             m.w_xgb        = StringToDouble(v);
          else if(k == "w_lgb")             m.w_lgb        = StringToDouble(v);
@@ -412,11 +460,15 @@ bool ParseMetaCsv(const string relPath, int cflag, ParsedMeta &m)
          else if(k == "default_lock2_trig_r") m.def_lk2_trig = StringToDouble(v);
          else if(k == "default_lock2_prof_r") m.def_lk2_prof = StringToDouble(v);
          else if(k == "default_tp_r")      m.def_tp_r     = StringToDouble(v);
+         else if(k == "selftest_ac")       m.st_ac        = (int)StringToInteger(v);
          else if(k == "selftest_xgb")      m.st_xgb       = StringToDouble(v);
          else if(k == "selftest_lgb")      m.st_lgb       = StringToDouble(v);
          else if(k == "selftest_cb")       m.st_cb        = StringToDouble(v);
          else if(k == "selftest_mfe")      m.st_mfe       = StringToDouble(v);
          else if(k == "selftest_score")    m.st_score     = StringToDouble(v);
+         else if(k == "selftest_score_hyb50")  m.st_score_hyb50  = StringToDouble(v);
+         else if(k == "selftest_score_perac")  m.st_score_perac  = StringToDouble(v);
+         else if(k == "selftest_score_global") m.st_score_global = StringToDouble(v);
         }
      }
    FileClose(h);
@@ -454,7 +506,14 @@ long LoadSingleOnnx(const string relFile, int cflag, int nfeat)
    return(h);
   }
 
-bool EvalQuadHandles(long hx, long hl, long hc, long hm, const ParsedMeta &m, const float &xv[], PredOut &out)
+string ActiveProfileLabel()
+  {
+   if(InpScoreProfile == SCORE_PERAC_HIMFE)   return("W7_PerACZ+HiMFE (25/20/20/35)");
+   if(InpScoreProfile == SCORE_GLOBAL_LEGACY) return("A0_Global_Legacy (35/25/25/15)");
+   return("W5_Hyb50+EqQuad (25/25/25/25)");
+  }
+
+bool EvalQuadHandles(long hx, long hl, long hc, long hm, const ParsedMeta &m, int asset_code, const float &xv[], PredOut &out)
   {
    matrixf x(1, m.nfeat);
    for(int j = 0; j < m.nfeat; j++) x[0][j] = xv[j];
@@ -470,14 +529,34 @@ bool EvalQuadHandles(long hx, long hl, long hc, long hm, const ParsedMeta &m, co
    out.ev_cb  = (double)oc[0][0];
    out.mfe    = (double)om[0][0];
 
-   double zx = (out.ev_xgb - m.xgb_mu) / MathMax(m.xgb_sd, 1e-9);
-   double zl = (out.ev_lgb - m.lgb_mu) / MathMax(m.lgb_sd, 1e-9);
-   double zc = (out.ev_cb  - m.cb_mu)  / MathMax(m.cb_sd,  1e-9);
-   double zm = (out.mfe    - m.mfe_mu) / MathMax(m.mfe_sd, 1e-9);
+   double wx = 0.25, wl = 0.25, wc = 0.25, wm = 0.25, alpha = 0.50;
+   if(InpScoreProfile == SCORE_PERAC_HIMFE)
+     { wx = 0.25; wl = 0.20; wc = 0.20; wm = 0.35; alpha = 1.00; }
+   else if(InpScoreProfile == SCORE_GLOBAL_LEGACY)
+     { wx = 0.35; wl = 0.25; wc = 0.25; wm = 0.15; alpha = 0.00; }
 
-   out.score  = m.w_xgb * zx + m.w_lgb * zl + m.w_cb * zc + m.w_mfe * zm;
-   double wsum = MathMax(m.w_xgb + m.w_lgb + m.w_cb, 1e-9);
-   out.ev_raw = (m.w_xgb * out.ev_xgb + m.w_lgb * out.ev_lgb + m.w_cb * out.ev_cb) / wsum;
+   double zxg = (out.ev_xgb - m.xgb_mu) / MathMax(m.xgb_sd, 1e-9);
+   double zlg = (out.ev_lgb - m.lgb_mu) / MathMax(m.lgb_sd, 1e-9);
+   double zcg = (out.ev_cb  - m.cb_mu)  / MathMax(m.cb_sd,  1e-9);
+   double zmg = (out.mfe    - m.mfe_mu) / MathMax(m.mfe_sd, 1e-9);
+   double sc_g = wx * zxg + wl * zlg + wc * zcg + wm * zmg;
+
+   if(alpha > 0.0 && m.has_ac_cal && asset_code >= 0 && asset_code < 7)
+     {
+      double zxa = (out.ev_xgb - m.ac_xgb_mu[asset_code]) / MathMax(m.ac_xgb_sd[asset_code], 1e-9);
+      double zla = (out.ev_lgb - m.ac_lgb_mu[asset_code]) / MathMax(m.ac_lgb_sd[asset_code], 1e-9);
+      double zca = (out.ev_cb  - m.ac_cb_mu[asset_code])  / MathMax(m.ac_cb_sd[asset_code],  1e-9);
+      double zma = (out.mfe    - m.ac_mfe_mu[asset_code]) / MathMax(m.ac_mfe_sd[asset_code], 1e-9);
+      double sc_a = wx * zxa + wl * zla + wc * zca + wm * zma;
+      out.score = (1.0 - alpha) * sc_g + alpha * sc_a;
+     }
+   else
+     {
+      out.score = sc_g;
+     }
+
+   double wsum = MathMax(wx + wl + wc, 1e-9);
+   out.ev_raw = (wx * out.ev_xgb + wl * out.ev_lgb + wc * out.ev_cb) / wsum;
    return(true);
   }
 
@@ -491,10 +570,16 @@ void ReleaseOnnxHandles(long &hx, long &hl, long &hc, long &hm)
 
 void ApplyThresholdsFromMeta()
   {
-   if(InpSelectivity == SELECT_STRICT_TOP5)       g_th_score = g_meta.th_top5;
-   else if(InpSelectivity == SELECT_ACTIVE_TOP10) g_th_score = g_meta.th_top10;
+   double t5 = g_meta.th_hyb50_5, t8 = g_meta.th_hyb50_8, t10 = g_meta.th_hyb50_10;
+   if(InpScoreProfile == SCORE_PERAC_HIMFE)
+     { t5 = g_meta.th_perac_5; t8 = g_meta.th_perac_8; t10 = g_meta.th_perac_10; }
+   else if(InpScoreProfile == SCORE_GLOBAL_LEGACY)
+     { t5 = g_meta.th_global_5; t8 = g_meta.th_global_8; t10 = g_meta.th_global_10; }
+
+   if(InpSelectivity == SELECT_STRICT_TOP5)       g_th_score = t5;
+   else if(InpSelectivity == SELECT_ACTIVE_TOP10) g_th_score = t10;
    else if(InpSelectivity == SELECT_CUSTOM)       g_th_score = InpCustomThreshold;
-   else                                           g_th_score = g_meta.th_top8;
+   else                                           g_th_score = t8;
 
    g_fx_cross_buf = (InpFxCrossBuffer >= 0.0) ? InpFxCrossBuffer : g_meta.fx_cross_buf;
    g_tp_r         = (InpFixedTP_R >= 0.0) ? InpFixedTP_R : g_meta.def_tp_r;
@@ -541,13 +626,16 @@ bool LoadDynamicBundle(const string metaRelPath, bool isReload)
    if(InpRunOnnxSelfTest && ArraySize(cand.st_x) == cand.nfeat)
      {
       PredOut st;
-      if(!EvalQuadHandles(hx, hl, hc, hm, cand, cand.st_x, st))
+      if(!EvalQuadHandles(hx, hl, hc, hm, cand, cand.st_ac, cand.st_x, st))
         {
          Print("[ONNX Self-Test FAIL] OnnxRun failed on self-test vector!");
          ReleaseOnnxHandles(hx, hl, hc, hm);
          return(false);
         }
-      double diff_sc  = MathAbs(st.score  - cand.st_score);
+      double exp_sc = cand.st_score_hyb50;
+      if(InpScoreProfile == SCORE_PERAC_HIMFE)        exp_sc = cand.st_score_perac;
+      else if(InpScoreProfile == SCORE_GLOBAL_LEGACY) exp_sc = cand.st_score_global;
+      double diff_sc  = MathAbs(st.score  - exp_sc);
       double diff_xgb = MathAbs(st.ev_xgb - cand.st_xgb);
       double diff_lgb = MathAbs(st.ev_lgb - cand.st_lgb);
       double diff_cb  = MathAbs(st.ev_cb  - cand.st_cb);
@@ -733,7 +821,15 @@ void RebuildActiveSymbols(bool isReload)
          string baseUp = g_meta.sym_base[k]; StringToUpper(baseUp);
          string brkUp  = g_meta.sym_broker[k]; StringToUpper(brkUp);
          string chtUp  = _Symbol; StringToUpper(chtUp);
-         bool matchChart = (chtUp == baseUp || chtUp == brkUp || StringFind(chtUp, baseUp) == 0);
+         string chtStripped = chtUp;
+         if(InpSymbolPrefix != "")
+           {
+            string prefUp = InpSymbolPrefix; StringToUpper(prefUp);
+            if(StringFind(chtStripped, prefUp) == 0)
+               chtStripped = StringSubstr(chtStripped, StringLen(prefUp));
+           }
+         bool matchChart = (chtUp == baseUp || chtUp == brkUp || StringFind(chtUp, baseUp) == 0 ||
+                            chtStripped == baseUp || chtStripped == brkUp || StringFind(chtStripped, baseUp) == 0);
          if(!matchChart)
            {
             string al[];
@@ -741,7 +837,8 @@ void RebuildActiveSymbols(bool isReload)
             for(int a = 0; a < ArraySize(al); a++)
               {
                string au = al[a]; StringToUpper(au);
-               if(chtUp == au || StringFind(chtUp, au) == 0) { matchChart = true; break; }
+               if(chtUp == au || StringFind(chtUp, au) == 0 ||
+                  chtStripped == au || StringFind(chtStripped, au) == 0) { matchChart = true; break; }
               }
            }
          if(!matchChart) continue;
@@ -1357,6 +1454,8 @@ void ManageAllPositions(datetime now)
   {
    int nTot = PositionsTotal();
    if(nTot <= 0) return;
+   if(!g_isTester && (!TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) || !MQLInfoInteger(MQL_TRADE_ALLOWED)))
+      return;
 
    int curMin = MinOfDay(now);
    int eodMin = g_meta.eod_close_h * 60;
@@ -1387,7 +1486,7 @@ void ManageAllPositions(datetime now)
          else if(!g_isTester)
            {
             uint rc = g_trade.ResultRetcode();
-            if(rc == TRADE_RETCODE_MARKET_CLOSED || rc == TRADE_RETCODE_TRADE_DISABLED)
+            if(rc == TRADE_RETCODE_MARKET_CLOSED || rc == TRADE_RETCODE_TRADE_DISABLED || rc == TRADE_RETCODE_CLIENT_DISABLES_AT)
                RecordMarketClosedBackoff(tk, sym);
             else
                PrintFormat("[EOD CLOSE ERR] %s #%I64u ret=%d (%s)", sym, tk, rc, g_trade.ResultComment());
@@ -1692,10 +1791,10 @@ bool CheckActiveHoagieTouch(int idx, datetime now)
 
    // Cheap 1-bar M5 open check for gap chase BEFORE copying 600 H1 + 36 M5 bars
    MqlRates m5_cur[1];
-   if(CopyRates(sym, PERIOD_M5, 0, 1, m5_cur) != 1)
+   if(CopyRates(sym, PERIOD_M5, 0, 1, m5_cur) != 1 || m5_cur[0].time < g_st[idx].last_h1_time)
      {
-      if(++g_st[idx].copy_retries <= 5) return(true); // Transient live ERR_HISTORY_WILL_UPDATED -> retry
-      PrintFormat("[HISTORY WARN] %s M5 cur CopyRates failed after retries (err=%d)", sym, GetLastError());
+      if(++g_st[idx].copy_retries <= 5) return(true); // Transient live ERR_HISTORY_WILL_UPDATED / bar rollover -> retry
+      PrintFormat("[HISTORY WARN] %s M5 cur CopyRates/sync failed after retries (err=%d)", sym, GetLastError());
       MarkHoagieEvaluated(idx);
       return(false);
      }
@@ -1727,14 +1826,19 @@ bool CheckActiveHoagieTouch(int idx, datetime now)
       return(false);
      }
 
-   // History loaded cleanly: mark mother candle evaluated once so it never re-fires
+   int b = nh1 - 1;
+   int k = nm5 - 1;
+   if(m5[k].time < h1[b].time)
+     {
+      if(++g_st[idx].copy_retries <= 5) return(true); // Transient live hour rollover before M5 ticks -> retry
+      MarkHoagieEvaluated(idx);
+      return(false);
+     }
+
+   // History loaded & time-aligned cleanly: mark mother candle evaluated once so it never re-fires
    if(hitBuy)  g_st[idx].touched_buy  = true;
    if(hitSell) g_st[idx].touched_sell = true;
    MarkHoagieEvaluated(idx);
-
-   int b = nh1 - 1;
-   int k = nm5 - 1;
-   if(m5[k].time < h1[b].time) return(false);
    int m_idx = -1, ins_cnt = 0;
    if(!FindNearestHoagie(h1, b - 1, m_idx, ins_cnt)) return(false);
    if(h1[m_idx].time != g_st[idx].active_mother_time) return(false);
@@ -1744,7 +1848,7 @@ bool CheckActiveHoagieTouch(int idx, datetime now)
       return(false);
 
    PredOut pr;
-   if(!EvalQuadHandles(g_h_xgb, g_h_lgb, g_h_cb, g_h_mfe, g_meta, xv, pr))
+   if(!EvalQuadHandles(g_h_xgb, g_h_lgb, g_h_cb, g_h_mfe, g_meta, g_st[idx].asset_code, xv, pr))
      {
       PrintFormat("[ONNX RUN ERR] %s inference failed (err=%d)", sym, GetLastError());
       return(false);
@@ -1783,7 +1887,8 @@ bool CheckActiveHoagieTouch(int idx, datetime now)
    double entry = (direction == 1) ? ask : bid;
    double sl    = NormalizeDouble((direction == 1) ? ml : mh, dig);
    double risk  = MathAbs(entry - sl);
-   if(risk <= spread_px * 1.5 || risk <= stopDist + pt || risk <= 0.0) return(false);
+   double slDistFromQuote = (direction == 1) ? (bid - sl) : (sl - ask);
+   if(risk <= spread_px * 1.5 || slDistFromQuote <= stopDist + pt || risk <= 0.0) return(false);
 
    double tp = 0.0;
    if(InpDynamicMfeTP && pr.mfe > 0.5)
@@ -1795,7 +1900,8 @@ bool CheckActiveHoagieTouch(int idx, datetime now)
      {
       tp = NormalizeDouble(entry + direction * g_tp_r * risk, dig);
      }
-   if(tp > 0.0 && MathAbs(tp - entry) <= stopDist + pt)
+   double tpDistFromQuote = (direction == 1) ? (tp - ask) : (bid - tp);
+   if(tp > 0.0 && tpDistFromQuote <= stopDist + pt)
       tp = 0.0;
 
    double riskPct = InpRiskPercent;
@@ -1910,7 +2016,7 @@ void RunParityDump()
          if(!BuildHoagieFeatureVector(g_st[i], h1, b, m_idx, ins, m5, kFound, dir, sp_px, 0.0, xv))
             continue;
          PredOut pr;
-         if(!EvalQuadHandles(g_h_xgb, g_h_lgb, g_h_cb, g_h_mfe, g_meta, xv, pr)) continue;
+         if(!EvalQuadHandles(g_h_xgb, g_h_lgb, g_h_cb, g_h_mfe, g_meta, g_st[i].asset_code, xv, pr)) continue;
 
          string line = StringFormat("%s,%s,%d,%.8f,%.8f,%.8f,%.8f,%.8f",
                                     g_meta.sym_base[g_st[i].code],
@@ -1952,14 +2058,15 @@ void UpdateHud(datetime now)
    double dayPct = (g_dayStartEquity > 0.0) ? ((eq - g_dayStartEquity) / g_dayStartEquity * 100.0) : 0.0;
 
    string txt = StringFormat(
-      "=== NEON HOAGIE REGRESSION ML (Chief Pension Fund EA v1.30) ===\n"
+      "=== NEON HOAGIE REGRESSION ML (Chief Pension Fund EA v1.40) ===\n"
       "Build : %s | Trained: %s | Symbols: %d/%d\n"
-      "Models: 4x5-Seed Fused ONNX (XGB 35%% + LGB 25%% + CB 25%% + MFE 15%%)\n"
+      "Mode  : %s\n"
       "Window: %02d:00-%02d:59 (EOD %02d:00) | Th=%.3f (+%.2f FXCross) | Risk=%.2f%%\n"
       "Exits : BE@+%.1fR -> Lock+%.1fR@+%.1fR -> %s\n"
       "Live  : Active Hoagies=%d | Open=%d/%d | Float=%+.2f | Day=%+.2f%% %s\n"
       "Last  : %s",
       g_meta.build_tag, g_meta.trained_at, g_n, g_meta.nsym,
+      ActiveProfileLabel(),
       g_meta.sess_start_h, g_meta.sess_end_h, g_meta.eod_close_h, g_th_score, g_fx_cross_buf, InpRiskPercent,
       InpBreakevenR, InpLock2ProfitR, InpLock2TriggerR,
       (InpDynamicMfeTP ? "DynMFE-TP" : (g_tp_r > 0 ? StringFormat("TP=%.1fR", g_tp_r) : "EOD23:00")),
@@ -2059,8 +2166,8 @@ int OnInit()
    g_curTimerSec = g_isTester ? MathMax(5, InpTesterTimerSec) : 2;
    EventSetTimer(g_curTimerSec);
 
-   PrintFormat("Neon Hoagie Regression EA v1.30 [%s | %s] READY | %d/%d symbols | Th=%.4f | FXCrossBuf=%.2f | BE=+%.1fR Lock2=+%.1fR@+%.1fR | Src=%s",
-               g_meta.build_tag, (g_isTester ? "TURBO-TESTER" : "LIVE"), g_n, g_meta.nsym, g_th_score, g_fx_cross_buf,
+   PrintFormat("Neon Hoagie Regression EA v1.40 [%s | %s | %s] READY | %d/%d symbols | Th=%.4f | FXCrossBuf=%.2f | BE=+%.1fR Lock2=+%.1fR@+%.1fR | Src=%s",
+               g_meta.build_tag, ActiveProfileLabel(), (g_isTester ? "TURBO-TESTER" : "LIVE"), g_n, g_meta.nsym, g_th_score, g_fx_cross_buf,
                InpBreakevenR, InpLock2ProfitR, InpLock2TriggerR, g_loadedSource);
    if(g_isTester && g_n > 1)
       PrintFormat("[TESTER SPEED TIP] %d-symbol mode | Visual=%s | For ~1-2 min full-year runs, set Modeling='1 minute OHLC' + Visual=OFF (in 'Every tick' mode MT5 pauses 60-90s after WTI,H1 to generate ~795M ticks).",

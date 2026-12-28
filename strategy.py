@@ -962,12 +962,14 @@ def compute_stats(r_vals: np.ndarray, dates: np.ndarray) -> dict:
     max_dd = float(dd.max()) if len(dd) else 0.0
     calmar = float(total_r / max_dd) if max_dd > 1e-9 else float("inf")
 
-    # Annualized Sharpe on active trading calendar (approx 252 trading days/yr over date span)
-    span_days = max(1, (daily.index.max() - daily.index.min()).days)
+    # Annualized Sharpe on full active calendar (Mon-Fri business days UNION weekend Crypto trade days)
     all_bdays = pd.date_range(daily.index.min(), daily.index.max(), freq="B")
-    daily_full = daily.reindex(all_bdays, fill_value=0.0)
+    all_days = all_bdays.union(daily.index).sort_values()
+    daily_full = daily.reindex(all_days, fill_value=0.0)
+    span_years = max((all_days[-1] - all_days[0]).days / 365.25, 1.0 / 252.0)
+    periods_per_yr = len(all_days) / span_years
     sd = float(daily_full.std(ddof=1))
-    sharpe = float((daily_full.mean() / sd) * np.sqrt(252.0)) if sd > 1e-12 else 0.0
+    sharpe = float((daily_full.mean() / sd) * np.sqrt(periods_per_yr)) if sd > 1e-12 else 0.0
 
     r_sd = float(r.std(ddof=1)) if n > 1 else 0.0
     tstat = float((avg_r / (r_sd / np.sqrt(n)))) if r_sd > 1e-12 else 0.0

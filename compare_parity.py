@@ -25,20 +25,15 @@ import pandas as pd
 import config as C
 import mt5_utils as U
 from strategy import FEATURES, build_dataset, compute_m5_indicators, extract_symbol_setups
+from train import compute_profile_score
 
 
-def eval_onnx_bundle(onnx_dir: str, prefix: str, cal: dict, X: np.ndarray) -> dict:
+def eval_onnx_bundle(onnx_dir: str, prefix: str, cal: dict, X: np.ndarray, acs: np.ndarray, profile: str = "hyb50_eq") -> dict:
     px = ort.InferenceSession(os.path.join(onnx_dir, f"{prefix}_xgb_ev.onnx")).run(None, {"input": X})[0].reshape(-1).astype(np.float64)
     pl = ort.InferenceSession(os.path.join(onnx_dir, f"{prefix}_lgb_ev.onnx")).run(None, {"input": X})[0].reshape(-1).astype(np.float64)
     pc = ort.InferenceSession(os.path.join(onnx_dir, f"{prefix}_cb_ev.onnx")).run(None, {"input": X})[0].reshape(-1).astype(np.float64)
     pm = ort.InferenceSession(os.path.join(onnx_dir, f"{prefix}_lgb_mfe.onnx")).run(None, {"input": X})[0].reshape(-1).astype(np.float64)
-    w = cal["weights"]
-    sc = (
-        w["xgb"] * (px - cal["xgb_mu"]) / max(cal["xgb_sd"], 1e-9)
-        + w["lgb"] * (pl - cal["lgb_mu"]) / max(cal["lgb_sd"], 1e-9)
-        + w["cb"]  * (pc - cal["cb_mu"])  / max(cal["cb_sd"],  1e-9)
-        + w["mfe"] * (pm - cal["mfe_mu"]) / max(cal["mfe_sd"], 1e-9)
-    )
+    sc = compute_profile_score(px, pl, pc, pm, acs, cal, profile=profile)
     return {"score": sc, "ev_xgb": px, "ev_lgb": pl, "ev_cb": pc, "mfe": pm}
 
 
@@ -103,9 +98,12 @@ def run_window_parity_audit(meta: dict) -> bool:
             worst_feat_err = sym_max_f
             worst_feat_name = FEATURES[idx_f]
 
-        pr_w = eval_onnx_bundle(C.MODEL_DIR, "hoagie_prod", cal, X_win)
-        pr_f = eval_onnx_bundle(C.MODEL_DIR, "hoagie_prod", cal, X_ful)
-        sym_max_s = float(np.abs(pr_w["score"] - pr_f["score"]).max())
+        acs_w = merged["asset_code_win"].to_numpy(dtype=np.int32)
+        pr_w = eval_onnx_bundle(C.MODEL_DIR, "hoagie_prod", cal, X_win, acs_w, profile="hyb50_eq")
+        pr_f = eval_onnx_bundle(C.MODEL_DIR, "hoagie_prod", cal, X_ful, acs_w, profile="hyb50_eq")
+        pr_w7 = eval_onnx_bundle(C.MODEL_DIR, "hoagie_prod", cal, X_win, acs_w, profile="perac_himfe")
+        pr_f7 = eval_onnx_bundle(C.MODEL_DIR, "hoagie_prod", cal, X_ful, acs_w, profile="perac_himfe")
+        sym_max_s = float(max(np.abs(pr_w["score"] - pr_f["score"]).max(), np.abs(pr_w7["score"] - pr_f7["score"]).max()))
         worst_score_err = max(worst_score_err, sym_max_s)
         matched_rows += len(merged)
 
@@ -116,7 +114,7 @@ def run_window_parity_audit(meta: dict) -> bool:
     return ok
 
 
-def run_mql5_dump_audit(meta: dict, dump_path: str) -> bool:
+def run_mql5_dump_audit(meta: dict, dump_path: str, mode: str = "auto", profile: str = "hyb50_eq") -> bool:
     """Compare live MQL5 `mql5_parity_dump.csv` against Python dataset + ONNX."""
     df_full, _ = build_dataset(cached=True)
     mql = pd.read_csv(dump_path)
@@ -128,12 +126,19 @@ def run_mql5_dump_audit(meta: dict, dump_path: str) -> bool:
         print(f"No overlapping setups found between {dump_path} and cached dataset (refresh MT5 cache with `python mt5_utils.py --refresh`).")
         return False
 
-    cal = meta["prod_cal"]
+    if mode == "auto":
+        use_oos = "oos" in os.path.basename(dump_path).lower() or "oos" in os.path.dirname(dump_path).lower()
+    else:
+        use_oos = (mode == "oos")
+    cal_key = "oos_cal" if use_oos else "prod_cal"
+    onnx_prefix = "hoagie_oos" if use_oos else "hoagie_prod"
+    cal = meta[cal_key]
     X_py = merged[FEATURES].to_numpy(dtype=np.float32)
     X_mq = merged[[f"f{j}" for j in range(len(FEATURES))]].to_numpy(dtype=np.float32)
 
-    pr_py = eval_onnx_bundle(C.MODEL_DIR, "hoagie_prod", cal, X_py)
-    pr_mq_onx = eval_onnx_bundle(C.MODEL_DIR, "hoagie_prod", cal, X_mq)
+    acs_m = merged["asset_code"].to_numpy(dtype=np.int32)
+    pr_py = eval_onnx_bundle(C.MODEL_DIR, onnx_prefix, cal, X_py, acs_m, profile=profile)
+    pr_mq_onx = eval_onnx_bundle(C.MODEL_DIR, onnx_prefix, cal, X_mq, acs_m, profile=profile)
 
     # Note: spread_risk (f35) can vary slightly if broker spread tick changed; audit all non-spread features + score
     fdiff = np.abs(X_mq.astype(np.float64) - X_py.astype(np.float64))
@@ -157,6 +162,8 @@ def run_mql5_dump_audit(meta: dict, dump_path: str) -> bool:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dump", default="", help="Optional path to mql5_parity_dump.csv")
+    ap.add_argument("--mode", choices=["auto", "prod", "oos"], default="auto", help="Model bundle for MQL5 dump audit")
+    ap.add_argument("--profile", choices=["hyb50_eq", "perac_himfe", "global_legacy"], default="hyb50_eq", help="Score profile for MQL5 dump audit")
     args = ap.parse_args()
 
     if not os.path.exists(C.META_FILE):
@@ -169,7 +176,7 @@ def main():
     _, common_dir = U.get_mt5_files_dirs()
     dump_path = args.dump or (os.path.join(common_dir, "mql5_parity_dump.csv") if common_dir else "")
     if dump_path and os.path.exists(dump_path):
-        ok_mq = run_mql5_dump_audit(meta, dump_path)
+        ok_mq = run_mql5_dump_audit(meta, dump_path, mode=args.mode, profile=args.profile)
         if not ok_mq:
             sys.exit(1)
     else:

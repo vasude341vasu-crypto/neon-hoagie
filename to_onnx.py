@@ -44,7 +44,7 @@ from onnxmltools.convert.common.data_types import FloatTensorType
 import config as C
 import mt5_utils as U
 from strategy import FEATURES, build_dataset
-from train import filter_institutional_universe
+from train import compute_profile_score, filter_institutional_universe
 
 OUT_MQH = os.path.join(C.BASE_DIR, "neon_hoagie_meta.mqh")
 
@@ -243,11 +243,10 @@ def export_quad_bundle(prefix_in: str, prefix_out: str, n_seeds: int, n_feat: in
     )
 
 
-def verify_full_parity(label: str, models_tuple, onnx_paths: List[str], cal: dict, X_mat: np.ndarray):
-    """Verify ONNX Runtime against native XGBoost + LightGBM + CatBoost on ALL setups."""
+def verify_full_parity(label: str, models_tuple, onnx_paths: List[str], cal: dict, X_mat: np.ndarray, acs: np.ndarray):
+    """Verify ONNX Runtime against native XGBoost + LightGBM + CatBoost on ALL setups & ALL 3 profiles."""
     xgb_ms, lgb_ms, cb_ms, mfe_ms = models_tuple
     p_xgb, p_lgb, p_cb, p_mfe = onnx_paths
-    w = cal["weights"]
 
     # Native predictions
     nx = np.mean([m.predict(X_mat) for m in xgb_ms], axis=0).astype(np.float64)
@@ -261,25 +260,23 @@ def verify_full_parity(label: str, models_tuple, onnx_paths: List[str], cal: dic
     oc = ort.InferenceSession(p_cb).run(None, {"input": X_mat})[0].reshape(-1).astype(np.float64)
     om = ort.InferenceSession(p_mfe).run(None, {"input": X_mat})[0].reshape(-1).astype(np.float64)
 
-    def _sc(x, l, c, m):
-        return (
-            w["xgb"] * (x - cal["xgb_mu"]) / max(cal["xgb_sd"], 1e-9)
-            + w["lgb"] * (l - cal["lgb_mu"]) / max(cal["lgb_sd"], 1e-9)
-            + w["cb"]  * (c - cal["cb_mu"])  / max(cal["cb_sd"],  1e-9)
-            + w["mfe"] * (m - cal["mfe_mu"]) / max(cal["mfe_sd"], 1e-9)
-        )
-
-    sc_nat = _sc(nx, nl, nc, nm)
-    sc_onx = _sc(ox, ol, oc, om)
+    sc_nat_hyb = compute_profile_score(nx, nl, nc, nm, acs, cal, "hyb50_eq")
+    sc_onx_hyb = compute_profile_score(ox, ol, oc, om, acs, cal, "hyb50_eq")
+    sc_nat_pac = compute_profile_score(nx, nl, nc, nm, acs, cal, "perac_himfe")
+    sc_onx_pac = compute_profile_score(ox, ol, oc, om, acs, cal, "perac_himfe")
+    sc_nat_glb = compute_profile_score(nx, nl, nc, nm, acs, cal, "global_legacy")
+    sc_onx_glb = compute_profile_score(ox, ol, oc, om, acs, cal, "global_legacy")
 
     dx = np.abs(ox - nx)
     dl = np.abs(ol - nl)
     dc = np.abs(oc - nc)
     dm = np.abs(om - nm)
-    ds = np.abs(sc_onx - sc_nat)
+    ds = np.abs(sc_onx_hyb - sc_nat_hyb)
 
-    th = cal["threshold_top8"]
-    flips = int(((sc_nat >= th) != (sc_onx >= th)).sum())
+    flips_hyb = int(((sc_nat_hyb >= cal["profiles"]["hyb50_eq"]["threshold_top8"]) != (sc_onx_hyb >= cal["profiles"]["hyb50_eq"]["threshold_top8"])).sum())
+    flips_pac = int(((sc_nat_pac >= cal["profiles"]["perac_himfe"]["threshold_top8"]) != (sc_onx_pac >= cal["profiles"]["perac_himfe"]["threshold_top8"])).sum())
+    flips_glb = int(((sc_nat_glb >= cal["profiles"]["global_legacy"]["threshold_top8"]) != (sc_onx_glb >= cal["profiles"]["global_legacy"]["threshold_top8"])).sum())
+    flips = max(flips_hyb, flips_pac, flips_glb)
 
     print(
         f"  [{label}] Full-Dataset ONNX Parity ({len(X_mat):,d} setups):\n"
@@ -287,8 +284,8 @@ def verify_full_parity(label: str, models_tuple, onnx_paths: List[str], cal: dic
         f"    LGB EV  (5-seed fused) : max|diff|={dl.max():.2e} | mean={dl.mean():.2e} | size={os.path.getsize(p_lgb)//1024:4d} KB\n"
         f"    CB  EV  (5-seed fused) : max|diff|={dc.max():.2e} | mean={dc.mean():.2e} | size={os.path.getsize(p_cb)//1024:4d} KB\n"
         f"    LGB MFE (5-seed fused) : max|diff|={dm.max():.2e} | mean={dm.mean():.2e} | size={os.path.getsize(p_mfe)//1024:4d} KB\n"
-        f"    Composite Score        : max|diff|={ds.max():.2e} | mean={ds.mean():.2e}\n"
-        f"    Trade Decision Flips   : {flips} / {len(X_mat):,d} ({100.0*(1.0 - flips/max(len(X_mat),1)):.4f}% exact)"
+        f"    Composite Score (W5)   : max|diff|={ds.max():.2e} | mean={ds.mean():.2e}\n"
+        f"    Trade Decision Flips   : W5={flips_hyb} | W7={flips_pac} | A0={flips_glb} / {len(X_mat):,d} ({100.0*(1.0 - flips/max(len(X_mat),1)):.4f}% exact)"
     )
     if flips > max(5, int(0.001 * len(X_mat))):
         sys.exit(f"  ERROR: [{label}] ONNX parity failed ({flips} flips)!")
@@ -297,11 +294,15 @@ def verify_full_parity(label: str, models_tuple, onnx_paths: List[str], cal: dic
     st_idx = max(0, len(X_mat) - 250)
     return {
         "x": X_mat[st_idx].tolist(),
+        "ac": int(acs[st_idx]),
         "xgb": float(ox[st_idx]),
         "lgb": float(ol[st_idx]),
         "cb": float(oc[st_idx]),
         "mfe": float(om[st_idx]),
-        "score": float(sc_onx[st_idx]),
+        "score": float(sc_onx_hyb[st_idx]),
+        "score_hyb50": float(sc_onx_hyb[st_idx]),
+        "score_perac": float(sc_onx_pac[st_idx]),
+        "score_global": float(sc_onx_glb[st_idx]),
     }
 
 
@@ -322,6 +323,15 @@ def format_meta_csv(meta: dict, cal: dict, build_tag: str, onnx_prefix: str, st:
         f"threshold_top5,{cal['threshold_top5']:.8f}",
         f"threshold_top8,{cal['threshold_top8']:.8f}",
         f"threshold_top10,{cal['threshold_top10']:.8f}",
+        f"th_hyb50_top5,{cal['profiles']['hyb50_eq']['threshold_top5']:.8f}",
+        f"th_hyb50_top8,{cal['profiles']['hyb50_eq']['threshold_top8']:.8f}",
+        f"th_hyb50_top10,{cal['profiles']['hyb50_eq']['threshold_top10']:.8f}",
+        f"th_perac_top5,{cal['profiles']['perac_himfe']['threshold_top5']:.8f}",
+        f"th_perac_top8,{cal['profiles']['perac_himfe']['threshold_top8']:.8f}",
+        f"th_perac_top10,{cal['profiles']['perac_himfe']['threshold_top10']:.8f}",
+        f"th_global_top5,{cal['profiles']['global_legacy']['threshold_top5']:.8f}",
+        f"th_global_top8,{cal['profiles']['global_legacy']['threshold_top8']:.8f}",
+        f"th_global_top10,{cal['profiles']['global_legacy']['threshold_top10']:.8f}",
         f"fx_cross_buffer,{cal['fx_cross_buffer']:.6f}",
         f"w_xgb,{w['xgb']:.6f}",
         f"w_lgb,{w['lgb']:.6f}",
@@ -347,13 +357,24 @@ def format_meta_csv(meta: dict, cal: dict, build_tag: str, onnx_prefix: str, st:
         f"default_lock2_trig_r,{meta['default_lock2_trigger_r']:.4f}",
         f"default_lock2_prof_r,{meta['default_lock2_profit_r']:.4f}",
         f"default_tp_r,{meta['default_tp_r']:.4f}",
+        f"selftest_ac,{st['ac']}",
         f"selftest_xgb,{st['xgb']:.8f}",
         f"selftest_lgb,{st['lgb']:.8f}",
         f"selftest_cb,{st['cb']:.8f}",
         f"selftest_mfe,{st['mfe']:.8f}",
         f"selftest_score,{st['score']:.8f}",
+        f"selftest_score_hyb50,{st['score_hyb50']:.8f}",
+        f"selftest_score_perac,{st['score_perac']:.8f}",
+        f"selftest_score_global,{st['score_global']:.8f}",
         "SELFTEST_X," + ",".join(f"{float(v):.8f}" for v in st["x"]),
     ]
+    for row in cal["ac_cal"]:
+        lines.append(
+            f"AC_CAL,{row['ac']},{row['xgb_mu']:.10f},{row['xgb_sd']:.10f},"
+            f"{row['lgb_mu']:.10f},{row['lgb_sd']:.10f},"
+            f"{row['cb_mu']:.10f},{row['cb_sd']:.10f},"
+            f"{row['mfe_mu']:.10f},{row['mfe_sd']:.10f}"
+        )
     for j, fn in enumerate(meta["features"]):
         lines.append(f"FEAT,{j},{fn}")
     for idx, sym in enumerate(meta["symbols"]):
@@ -465,6 +486,7 @@ def main():
     df_all, _ = build_dataset(cached=True)
     df_clean = filter_institutional_universe(df_all)
     X_mat = df_clean[FEATURES].to_numpy(dtype=np.float32)
+    acs = df_clean["asset_code"].to_numpy(dtype=np.int32)
 
     n_seeds = int(meta["n_seeds"])
     n_feat = int(meta["n_features"])
@@ -472,13 +494,13 @@ def main():
 
     print(f"1. Exporting Live Production Quad Regression ONNX ({len(meta['symbols'])} symbols, {n_feat} features, {n_seeds} seeds x 4 heads) ...")
     prod_ms, prod_onx = export_quad_bundle("prod", "hoagie_prod", n_seeds, n_feat)
-    st_prod = verify_full_parity("LIVE_PRODUCTION", prod_ms, prod_onx, meta["prod_cal"], X_mat)
+    st_prod = verify_full_parity("LIVE_PRODUCTION", prod_ms, prod_onx, meta["prod_cal"], X_mat, acs)
     prod_csv = format_meta_csv(meta, meta["prod_cal"], "LIVE_PRODUCTION", f"{C.ONNX_FOLDER}\\hoagie_prod", st_prod)
     deploy_bundle(prod_onx, "neon_hoagie_meta.csv", prod_csv, [C.MODEL_DIR, mql5_dir, common_dir])
 
     print(f"\n2. Exporting Strict 2026 OOS Holdout Quad Regression ONNX (trained strictly < {meta['holdout_start_date']}) ...")
     oos_ms, oos_onx = export_quad_bundle("oos", "hoagie_oos", n_seeds, n_feat)
-    st_oos = verify_full_parity("OOS_HOLDOUT_2026", oos_ms, oos_onx, meta["oos_cal"], X_mat)
+    st_oos = verify_full_parity("OOS_HOLDOUT_2026", oos_ms, oos_onx, meta["oos_cal"], X_mat, acs)
     oos_csv = format_meta_csv(meta, meta["oos_cal"], "OOS_HOLDOUT", f"{C.ONNX_FOLDER}\\oos\\hoagie_oos", st_oos)
     oos_dests = [
         os.path.join(C.MODEL_DIR, "oos"),
