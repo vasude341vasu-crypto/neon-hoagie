@@ -321,12 +321,15 @@ def _find_nearest_hoagie(
     strict: bool = C.STRICT_INSIDE,
 ) -> Optional[Tuple[int, int]]:
     """
-    Matches `hoagie.mq5` CheckForHoagiePattern():
-    Finds the nearest mother candle `m` such that bars `m+1 .. completed_idx`
-    are all inside `[low[m], high[m]]`, with `min_inside <= inside_count <= max_lookback`.
+    Finds the FIRST (earliest/outermost) active mother candle `m` such that bars
+    `m+1 .. completed_idx` are all inside `[low[m], high[m]]`, with
+    `min_inside <= inside_count <= max_lookback`.
+    Scanning `inside_cnt` from `max_ins` down to `min_inside` guarantees that if a
+    Hoagie has already formed and another nested Hoagie forms inside it, the inner
+    pattern is ignored and the first Hoagie is kept alone.
     """
     max_ins = min(max_lookback, completed_idx)
-    for inside_cnt in range(min_inside, max_ins + 1):
+    for inside_cnt in range(max_ins, min_inside - 1, -1):
         m = completed_idx - inside_cnt
         mh = h[m]
         ml = l[m]

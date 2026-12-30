@@ -1,6 +1,6 @@
 //+------------------------------------------------------------------+
 //| Neon_Hoagie_Regression.mq5                                       |
-//| Chief Pension Fund Multi-Asset Hoagie Regression ONNX EA (v1.40) |
+//| Chief Pension Fund Multi-Asset Hoagie Regression ONNX EA (v1.41) |
 //|                                                                  |
 //| Dynamic Zero-Recompilation Architecture:                         |
 //|  * Evaluates 4 Fused 5-Seed Regression ONNX Models natively:     |
@@ -16,7 +16,7 @@
 //|    FX currency & asset-class caps, daily drawdown circuit breaker|
 //+------------------------------------------------------------------+
 #property copyright "Neon Hoagie Regression ML — Chief Pension Fund EA"
-#property version   "1.40"
+#property version   "1.41"
 #property strict
 #property description "37-Symbol H1->M5 Hoagie Breakout | Turbo Tester + 4-Head Quad Regression ONNX + Pension-Fund Risk Engine."
 
@@ -54,14 +54,14 @@ enum ENUM_SELECTIVITY
 
 enum ENUM_SCORE_PROFILE
   {
-   SCORE_HYB50_EQQUAD  = 0, // W5: Hybrid 50/50 + Equal Quad (25/25/25/25) [Default]
-   SCORE_PERAC_HIMFE   = 1, // W7: Per-Asset-Class Z + High MFE (25/20/20/35) [Max Sharpe]
+   SCORE_HYB50_EQQUAD  = 0, // W5: Hybrid 50/50 + Equal Quad (25/25/25/25)
+   SCORE_PERAC_HIMFE   = 1, // W7: Per-Asset-Class Z + High MFE (25/20/20/35) [Default]
    SCORE_GLOBAL_LEGACY = 2  // A0: Legacy Global Z-Score (35/25/25/15)
   };
 
 input group "=== Dynamic ONNX Bundle & Strategy Mode ==="
 input ENUM_MODEL_BUILD   InpModelBuild         = DEFAULT_MODEL_BUILD;    // Dynamic ONNX Bundle to Load
-input ENUM_SCORE_PROFILE InpScoreProfile       = SCORE_HYB50_EQQUAD;     // Scoring & Calibration Profile Switch
+input ENUM_SCORE_PROFILE InpScoreProfile       = SCORE_PERAC_HIMFE;      // Scoring & Calibration Profile Switch
 input bool              InpHotReloadOnRetrain  = true;                   // Auto Hot-Reload ONNX After Retraining
 input int               InpHotReloadCheckSec   = 60;                     // Hot-Reload Disk Check Interval (sec)
 input bool              InpTrade               = true;                   // Enable Live / Tester Order Execution
@@ -936,10 +936,12 @@ double CalcSMA(const MqlRates &r[], int idx, int period)
    return s / (double)period;
   }
 
+// Finds the FIRST (earliest/outermost) active Hoagie mother candle so any nested
+// inner Hoagie forming inside the same Hoagie is ignored and the first Hoagie is kept alone.
 bool FindNearestHoagie(const MqlRates &h1[], int completed_idx, int &m_idx, int &inside_cnt)
   {
    int maxIns = MathMin(g_meta.max_lookback, completed_idx);
-   for(int ins = g_meta.min_inside; ins <= maxIns; ins++)
+   for(int ins = maxIns; ins >= g_meta.min_inside; ins--)
      {
       int m = completed_idx - ins;
       double mh = h1[m].high;
@@ -2058,7 +2060,7 @@ void UpdateHud(datetime now)
    double dayPct = (g_dayStartEquity > 0.0) ? ((eq - g_dayStartEquity) / g_dayStartEquity * 100.0) : 0.0;
 
    string txt = StringFormat(
-      "=== NEON HOAGIE REGRESSION ML (Chief Pension Fund EA v1.40) ===\n"
+      "=== NEON HOAGIE REGRESSION ML (Chief Pension Fund EA v1.41) ===\n"
       "Build : %s | Trained: %s | Symbols: %d/%d\n"
       "Mode  : %s\n"
       "Window: %02d:00-%02d:59 (EOD %02d:00) | Th=%.3f (+%.2f FXCross) | Risk=%.2f%%\n"
@@ -2166,7 +2168,7 @@ int OnInit()
    g_curTimerSec = g_isTester ? MathMax(5, InpTesterTimerSec) : 2;
    EventSetTimer(g_curTimerSec);
 
-   PrintFormat("Neon Hoagie Regression EA v1.40 [%s | %s | %s] READY | %d/%d symbols | Th=%.4f | FXCrossBuf=%.2f | BE=+%.1fR Lock2=+%.1fR@+%.1fR | Src=%s",
+   PrintFormat("Neon Hoagie Regression EA v1.41 [%s | %s | %s] READY | %d/%d symbols | Th=%.4f | FXCrossBuf=%.2f | BE=+%.1fR Lock2=+%.1fR@+%.1fR | Src=%s",
                g_meta.build_tag, ActiveProfileLabel(), (g_isTester ? "TURBO-TESTER" : "LIVE"), g_n, g_meta.nsym, g_th_score, g_fx_cross_buf,
                InpBreakevenR, InpLock2ProfitR, InpLock2TriggerR, g_loadedSource);
    if(g_isTester && g_n > 1)

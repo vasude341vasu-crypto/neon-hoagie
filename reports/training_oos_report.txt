@@ -1,7 +1,7 @@
 ====================================================================================================================
-NEON HOAGIE REGRESSION ML — CHIEF PENSION FUND PRODUCTION TRAINING (2026-12-28 21:06:50)
+NEON HOAGIE REGRESSION ML — CHIEF PENSION FUND PRODUCTION TRAINING (2026-12-30 20:31:53)
 ====================================================================================================================
-Universe : 37 Symbols | Guarded Setups (07:00-19:59): 37,035 [2020-01-02 .. 2026-12-12]
+Universe : 37 Symbols | Guarded Setups (07:00-19:59): 35,249 [2020-01-02 .. 2026-12-12]
 Model    : Quad_XGB_LGB_CB_MFE (20 Boosters: 5x XGB-Mono + 5x LGBM-Mono + 5x CatBoost + 5x LGBM-MFE)
 Exits    : 2-Stage Asymmetric Profit Lock (BE@+1.0R +0.02R -> Lock+1.0R@+2.0R -> EOD 23:00)
 Holdout  : Strict Untouched Final Holdout >= 2026-01-01
@@ -9,57 +9,57 @@ Holdout  : Strict Untouched Final Holdout >= 2026-01-01
 ====================================================================================================================
 STAGE 1: 3-YEAR PURGED EXPANDING WALK-FORWARD OOS (2023-01-01 .. 2025-12-31)
 ====================================================================================================================
-  F1_2023_Q1Q3   (2023-01-01..2023-09-30): Top8+FXBuf N=184 | WR= 53.3% | AvgR=+0.1153 | SumR= +21.2R | PF=1.27 | DD=16.3R | Shrp=+1.22
-  F2_23Q4_24Q2   (2023-10-01..2024-06-30): Top8+FXBuf N=330 | WR= 48.8% | AvgR=+0.1592 | SumR= +52.5R | PF=1.33 | DD=29.7R | Shrp=+1.63
-  F3_24Q3_25Q1   (2024-07-01..2025-03-31): Top8+FXBuf N=339 | WR= 52.5% | AvgR=+0.2561 | SumR= +86.8R | PF=1.58 | DD= 9.9R | Shrp=+2.70
-  F4_2025_Q2Q4   (2025-04-01..2025-12-31): Top8+FXBuf N=237 | WR= 50.6% | AvgR=+0.0670 | SumR= +15.9R | PF=1.14 | DD=22.1R | Shrp=+0.72
+  F1_2023_Q1Q3   (2023-01-01..2023-09-30): Top8+FXBuf N=210 | WR= 51.4% | AvgR=+0.0694 | SumR= +14.6R | PF=1.16 | DD=18.0R | Shrp=+0.80
+  F2_23Q4_24Q2   (2023-10-01..2024-06-30): Top8+FXBuf N=274 | WR= 46.0% | AvgR=+0.0843 | SumR= +23.1R | PF=1.17 | DD=31.5R | Shrp=+0.71
+  F3_24Q3_25Q1   (2024-07-01..2025-03-31): Top8+FXBuf N=328 | WR= 52.1% | AvgR=+0.1556 | SumR= +51.0R | PF=1.34 | DD=10.0R | Shrp=+1.99
+  F4_2025_Q2Q4   (2025-04-01..2025-12-31): Top8+FXBuf N=232 | WR= 52.2% | AvgR=+0.1395 | SumR= +32.4R | PF=1.31 | DD=15.3R | Shrp=+1.29
 
   Pooled 3-Year Walk-Forward OOS Summary (2023-01 .. 2025-12, per-fold calibrated thresholds):
-    Unfiltered Baseline (BE1+Lock2+EOD)       : N=9401 | WR= 46.6% | AvgR=-0.0479 | SumR= -450.5R | PF=0.90 | DD=481.2R | Cal=-0.94 | Shrp=-1.72 | t=-3.54 | Ret=-91.4% | DD%=92.7%
-    W5 Hyb50+EqQuad Top-5% (BE1+Lock2+EOD)    : N= 701 | WR= 50.2% | AvgR=+0.1365 | SumR=  +95.7R | PF=1.29 | DD=32.7R | Cal=2.92 | Shrp=+1.10 | t=+2.18 | Ret=+57.5% | DD%=16.1%
-    W5 Hyb50+EqQuad Top-8% (BE1+Lock2+EOD)    : N=1090 | WR= 51.1% | AvgR=+0.1599 | SumR= +174.3R | PF=1.35 | DD=29.7R | Cal=5.87 | Shrp=+1.63 | t=+3.21 | Ret=+130.5% | DD%=14.8%
-    W5 Hyb50+EqQuad Top-10% (BE1+Lock2+EOD)   : N=1356 | WR= 51.1% | AvgR=+0.1240 | SumR= +168.1R | PF=1.27 | DD=33.2R | Cal=5.07 | Shrp=+1.47 | t=+2.91 | Ret=+122.4% | DD%=16.3%
-    W7 PerACZ+HiMFE Top-8% (BE1+Lock2+EOD)    : N=1000 | WR= 51.7% | AvgR=+0.1213 | SumR= +121.3R | PF=1.27 | DD=18.6R | Cal=6.53 | Shrp=+1.34 | t=+2.52 | Ret=+78.2% | DD%= 9.1%
-    A0 Global Legacy Top-8% (BE1+Lock2+EOD)   : N=1133 | WR= 50.0% | AvgR=+0.0954 | SumR= +108.1R | PF=1.20 | DD=34.7R | Cal=3.12 | Shrp=+1.03 | t=+2.02 | Ret=+65.7% | DD%=16.1%
+    Unfiltered Baseline (BE1+Lock2+EOD)       : N=9153 | WR= 46.5% | AvgR=-0.0470 | SumR= -430.5R | PF=0.90 | DD=456.7R | Cal=-0.94 | Shrp=-1.70 | t=-3.49 | Ret=-90.4% | DD%=91.7%
+    W5 Hyb50+EqQuad Top-5% (BE1+Lock2+EOD)    : N= 690 | WR= 50.9% | AvgR=+0.1207 | SumR=  +83.3R | PF=1.26 | DD=25.5R | Cal=3.27 | Shrp=+0.96 | t=+1.99 | Ret=+48.4% | DD%=12.1%
+    W5 Hyb50+EqQuad Top-8% (BE1+Lock2+EOD)    : N=1045 | WR= 50.3% | AvgR=+0.1115 | SumR= +116.5R | PF=1.24 | DD=31.2R | Cal=3.73 | Shrp=+1.12 | t=+2.25 | Ret=+73.2% | DD%=15.3%
+    W5 Hyb50+EqQuad Top-10% (BE1+Lock2+EOD)   : N=1275 | WR= 50.2% | AvgR=+0.1007 | SumR= +128.4R | PF=1.22 | DD=31.6R | Cal=4.06 | Shrp=+1.16 | t=+2.32 | Ret=+83.0% | DD%=14.8%
+    W7 PerACZ+HiMFE Top-8% (BE1+Lock2+EOD)    : N= 948 | WR= 51.4% | AvgR=+0.1237 | SumR= +117.2R | PF=1.27 | DD=26.1R | Cal=4.50 | Shrp=+1.25 | t=+2.47 | Ret=+74.8% | DD%=12.3%
+    A0 Global Legacy Top-8% (BE1+Lock2+EOD)   : N=1107 | WR= 50.7% | AvgR=+0.1110 | SumR= +122.9R | PF=1.24 | DD=32.4R | Cal=3.79 | Shrp=+1.15 | t=+2.37 | Ret=+78.8% | DD%=15.5%
 
 ====================================================================================================================
 STAGE 2: STRICTLY UNTOUCHED FINAL 2026 OOS HOLDOUT (2026-01-01 .. 2026-12-12)
 ====================================================================================================================
-  OOS Build Split: Train=28,969 [2020-01-02..2025-05-31] | Val=3,023 [2025-06-03..2025-12-29] | UNSEEN 2026=4,977 [2026-01-02..2026-12-12]
+  OOS Build Split: Train=27,576 [2020-01-02..2025-05-31] | Val=2,896 [2025-06-03..2025-12-29] | UNSEEN 2026=4,711 [2026-01-02..2026-12-12]
 
-  [STRICT UNSEEN 2026 HOLDOUT [W5_Hyb50+EqQuad]] Setups=4,977 | RankIC(LK2)=+0.0303 | RankIC(TP25)=+0.0246 | RankIC(MFE)=+0.2563
+  [STRICT UNSEEN 2026 HOLDOUT [W5_Hyb50+EqQuad]] Setups=4,711 | RankIC(LK2)=+0.0266 | RankIC(TP25)=+0.0217 | RankIC(MFE)=+0.2549
   Tier / Exit Strategy                     |     N |   WR% |    AvgR |    SumR |    PF | DD(R) |   Cal |  Shrp |     t |   Ret% |   DD%
   --------------------------------------------------------------------------------------------------------------------
-  Unfiltered Baseline (BE1+Lock2+EOD)      |  2981 |  49.1 | +0.0224 |   +66.7 |  1.05 |  44.5 |  1.50 | +0.78 | +0.91 | +30.7% | 22.1%
-  Top-5% Strict + FXBuf (BE1+Lock2+EOD)    |   210 |  48.6 | -0.0239 |    -5.0 |  0.95 |  18.8 | -0.27 | -0.25 | -0.27 |  -2.9% |  9.1%
-  Top-8% Champion + FXBuf (BE1+Lock2+EOD)  |   317 |  50.5 | +0.0886 |   +28.1 |  1.20 |  18.1 |  1.55 | +0.97 | +1.12 | +14.2% |  9.6%
-  Top-10% Active + FXBuf (BE1+Lock2+EOD)   |   384 |  48.7 | +0.0663 |   +25.4 |  1.14 |  17.0 |  1.50 | +0.82 | +0.89 | +12.4% |  8.2%
-  Top-8% Champion + FXBuf (BE1+2.5R+EOD)   |   317 |  50.5 | +0.0491 |   +15.6 |  1.11 |  20.7 |  0.75 | +0.59 | +0.70 |  +7.4% | 10.4%
-  Top-5% Strict + FXBuf (BE1+2.5R+EOD)     |   210 |  48.6 | -0.0381 |    -8.0 |  0.92 |  24.4 | -0.33 | -0.39 | -0.45 |  -4.3% | 11.6%
-  Top-8% Champion + FXBuf (BE1+Lk2+3R)     |   317 |  50.5 | +0.1097 |   +34.8 |  1.24 |  17.7 |  1.97 | +1.23 | +1.47 | +18.2% |  9.4%
-  Top-8% Champion + FXBuf (Fixed 3R+EOD)   |   317 |  37.9 | +0.0945 |   +30.0 |  1.17 |  24.2 |  1.24 | +0.89 | +1.12 | +15.1% | 11.6%
+  Unfiltered Baseline (BE1+Lock2+EOD)      |  2886 |  49.5 | +0.0366 |  +105.7 |  1.09 |  47.9 |  2.21 | +1.26 | +1.47 | +59.1% | 23.2%
+  Top-5% Strict + FXBuf (BE1+Lock2+EOD)    |   204 |  51.0 | +0.1676 |   +34.2 |  1.37 |  14.8 |  2.31 | +1.50 | +1.51 | +17.9% |  7.6%
+  Top-8% Champion + FXBuf (BE1+Lock2+EOD)  |   284 |  48.6 | +0.0767 |   +21.8 |  1.16 |  24.0 |  0.91 | +0.82 | +0.86 | +10.6% | 11.8%
+  Top-10% Active + FXBuf (BE1+Lock2+EOD)   |   372 |  49.2 | +0.1227 |   +45.6 |  1.26 |  16.8 |  2.71 | +1.42 | +1.47 | +24.2% |  9.1%
+  Top-8% Champion + FXBuf (BE1+2.5R+EOD)   |   284 |  48.6 | +0.0158 |    +4.5 |  1.03 |  29.6 |  0.15 | +0.19 | +0.21 |  +1.7% | 14.3%
+  Top-5% Strict + FXBuf (BE1+2.5R+EOD)     |   204 |  51.0 | +0.1059 |   +21.6 |  1.23 |  16.2 |  1.33 | +1.11 | +1.15 | +10.9% |  8.4%
+  Top-8% Champion + FXBuf (BE1+Lk2+3R)     |   284 |  48.6 | +0.0669 |   +19.0 |  1.14 |  23.4 |  0.81 | +0.79 | +0.85 |  +9.3% | 11.7%
+  Top-8% Champion + FXBuf (Fixed 3R+EOD)   |   284 |  35.9 | +0.0112 |    +3.2 |  1.02 |  40.7 |  0.08 | +0.11 | +0.13 |  +0.9% | 18.7%
 
   Per-Asset-Class Breakdown (Top-8% Champion + FXBuf | BE1+Lock2+EOD):
-    crypto    : N=  54 | WR= 51.9% | AvgR=+0.6167 | SumR= +33.3R | PF=2.48 | DD= 4.1R
-    energy    : N=  56 | WR= 44.6% | AvgR=-0.1711 | SumR=  -9.6R | PF=0.68 | DD=13.6R
-    fx_jpy    : N=  13 | WR= 30.8% | AvgR=-0.1343 | SumR=  -1.8R | PF=0.81 | DD= 5.0R
-    fx_major  : N=  28 | WR= 60.7% | AvgR=-0.0159 | SumR=  -0.4R | PF=0.96 | DD= 4.0R
-    index     : N= 113 | WR= 51.3% | AvgR=-0.0256 | SumR=  -2.9R | PF=0.94 | DD=19.2R
-    metal     : N=  53 | WR= 52.8% | AvgR=+0.1786 | SumR=  +9.5R | PF=1.46 | DD= 3.9R
+    crypto    : N=  48 | WR= 50.0% | AvgR=+0.4912 | SumR= +23.6R | PF=2.10 | DD= 4.4R
+    energy    : N=  43 | WR= 44.2% | AvgR=-0.1757 | SumR=  -7.6R | PF=0.67 | DD=11.6R
+    fx_jpy    : N=  14 | WR= 35.7% | AvgR=+0.2386 | SumR=  +3.3R | PF=1.42 | DD= 5.6R
+    fx_major  : N=  35 | WR= 54.3% | AvgR=+0.0226 | SumR=  +0.8R | PF=1.05 | DD= 3.6R
+    index     : N=  97 | WR= 49.5% | AvgR=-0.1086 | SumR= -10.5R | PF=0.78 | DD=19.2R
+    metal     : N=  47 | WR= 48.9% | AvgR=+0.2591 | SumR= +12.2R | PF=1.61 | DD= 7.4R
 
   Monthly Consistency: 7/12 positive months (58.3%)
-    2026-01:+13.4R(29) | 2026-02:-2.2R(42) | 2026-03:+2.9R(26) | 2026-04:-9.0R(45) | 2026-05:-1.2R(26) | 2026-06:+11.9R(20) | 2026-07:-6.1R(20) | 2026-08:+11.8R(22) | 2026-09:+4.9R(20) | 2026-10:+1.1R(21) | 2026-11:+7.4R(32) | 2026-12:-6.9R(14)
-  Top Symbols   : BTCUSD(+24.8R,n=38), XAUUSD(+10.6R,n=47), ETHUSD(+8.5R,n=16), GER40(+7.2R,n=6), SPX500(+2.6R,n=29), GBPJPY(+2.5R,n=4), GBPUSD(+1.8R,n=2), NAS100(+1.0R,n=25)
-  Bottom Symbols: EURJPY(-2.0R,n=2), WTI(-2.2R,n=28), USDJPY(-3.3R,n=17), BRENT(-7.4R,n=28), US30(-13.7R,n=53)
+    2026-01:+15.9R(19) | 2026-02:+0.7R(35) | 2026-03:-4.5R(32) | 2026-04:-15.4R(38) | 2026-05:-1.0R(18) | 2026-06:+9.3R(17) | 2026-07:+0.1R(17) | 2026-08:+16.3R(22) | 2026-09:+6.0R(25) | 2026-10:-6.8R(25) | 2026-11:+7.2R(23) | 2026-12:-5.9R(13)
+  Top Symbols   : BTCUSD(+18.5R,n=25), XAUUSD(+14.3R,n=42), ETHUSD(+5.1R,n=23), USDCHF(+3.8R,n=3), CHFJPY(+3.5R,n=2), AUDUSD(+2.3R,n=2), SPX500(+2.2R,n=29), GBPJPY(+2.1R,n=5)
+  Bottom Symbols: NAS100(-2.6R,n=19), WTI(-3.5R,n=17), BRENT(-4.1R,n=26), USDJPY(-5.0R,n=19), US30(-9.8R,n=43)
 
   Switchable Profile Comparison on Strictly Unseen 2026 Holdout (Top-8% + FXBuf | BE1+Lock2+EOD):
-    W5_Hyb50+EqQuad (25/25/25/25)     : N=317 | WR= 50.5% | SumR= +28.1R | PF=1.20 | Cal=1.55 | Shrp=+0.97 | Ret=+14.2% | DD= 9.6% | ExCrypto= -5.2R
-    W7_PerACZ+HiMFE (25/20/20/35)     : N=255 | WR= 49.8% | SumR=  -2.4R | PF=0.98 | Cal=-0.10 | Shrp=-0.11 | Ret= -1.7% | DD=11.8% | ExCrypto=-18.5R
-    A0_Global_Legacy (35/25/25/15)    : N=356 | WR= 48.6% | SumR= +21.1R | PF=1.13 | Cal=1.24 | Shrp=+0.68 | Ret=+10.1% | DD= 8.2% | ExCrypto=-11.1R
+    W5_Hyb50+EqQuad (25/25/25/25)     : N=284 | WR= 48.6% | SumR= +21.8R | PF=1.16 | Cal=0.91 | Shrp=+0.82 | Ret=+10.6% | DD=11.8% | ExCrypto= -1.8R
+    W7_PerACZ+HiMFE (25/20/20/35)     : N=242 | WR= 49.2% | SumR= +38.4R | PF=1.34 | Cal=2.16 | Shrp=+1.45 | Ret=+20.3% | DD= 9.0% | ExCrypto=+11.5R
+    A0_Global_Legacy (35/25/25/15)    : N=327 | WR= 48.3% | SumR= +33.7R | PF=1.22 | Cal=2.28 | Shrp=+1.11 | Ret=+17.1% | DD= 7.5% | ExCrypto= +9.1R
 
 ====================================================================================================================
 STAGE 3: LIVE PRODUCTION 5-SEED REFIT (20 BOOSTERS)
 ====================================================================================================================
-  Prod Build Split: Train=34,037 [2020-01-02..2026-05-13] | Val=2,949 [2026-05-17..2026-12-12]
+  Prod Build Split: Train=32,398 [2020-01-02..2026-05-13] | Val=2,804 [2026-05-17..2026-12-12]
 
-Saved OOS & Production models + metadata -> C:\Users\ebach\AppData\Roaming\MetaQuotes\Terminal\D3966AA92A61BDC959A1092A330FDFD3\MQL5\Experts\neon hoagie\models\model_meta.json in 359.7s.
+Saved OOS & Production models + metadata -> C:\Users\ebach\AppData\Roaming\MetaQuotes\Terminal\D3966AA92A61BDC959A1092A330FDFD3\MQL5\Experts\neon hoagie\models\model_meta.json in 684.1s.
