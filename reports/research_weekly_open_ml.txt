@@ -1,0 +1,184 @@
+============================================================================================================================
+NEON HOAGIE v1.41 — WEEKLY OPEN ML REGIME & SEPARATE-MODEL ABLATION STUDY (2026-12-31 08:27:38)
+============================================================================================================================
+Dataset  : 30,538 guarded institutional setups strictly < 2026-01-01 [2020-01-02 .. 2025-12-31]
+Seeds    : 3 seeds [42, 137, 2026] (12 boosters per Quad bundle: 3 XGB + 3 LGB-EV + 3 CatBoost + 3 LGB-MFE)
+Profiles : W7_PerACZ+HiMFE (perac_himfe) & W5_Hyb50+EqQuad (hyb50_eq) | Top-8% + FXBuf=0.45
+Exit     : R_be1_lk2_eod (BE@+1.0R -> Lock+1.0R@+2.0R -> EOD 23:00) | simulate_pension_portfolio
+
+Weekly Open Sign Convention Verification (from strategy.py L618-619):
+  aligned_weekly_dist = direction * (level - wopen) / adr14
+  with_weekly_open    = 1.0 if direction * (level - wopen) > 0.0 else 0.0
+  signed_wo_dist      = direction * aligned_weekly_dist == (level - wopen) / adr14
+  Verification: (aligned_weekly_dist > 0.0) == (with_weekly_open == 1.0) -> EXACT MATCH (100.0%)
+  Counts (<2026): Above WO (level>wopen)=17,766 (58.2%) | Below WO (level<=wopen)=12,772 (41.8%) | Exact Ties (level==wopen)=34
+  Counts (<2026): Aligned WO (BUY Above + SELL Below)=18,217 (59.7%) | Counter WO (BUY Below + SELL Above)=12,321 (40.3%)
+
+============================================================================================================================
+STAGE 1: FITTING UNIFIED v1.41 QUAD MODEL ON 4-FOLD PURGED EXPANDING WF (2023-01-01 .. 2025-12-31)
+============================================================================================================================
+  [Unified F1_2023_Q1Q3] tr=12,870 va=2,598 oo=3,854 | th8_W7=+0.9682 th8_W5=+0.9604
+  [Unified F2_23Q4_24Q2] tr=16,770 va=2,554 oo=3,691 | th8_W7=+0.8679 th8_W5=+0.9817
+  [Unified F3_24Q3_25Q1] tr=20,641 va=2,408 oo=3,614 | th8_W7=+0.9484 th8_W5=+0.9887
+  [Unified F4_2025_Q2Q4] tr=24,314 va=2,322 oo=3,860 | th8_W7=+0.9545 th8_W5=+0.9690
+  Unified 4-Fold WF finished in 109.5s.
+
+============================================================================================================================
+EXPERIMENT A: UNIFIED v1.41 MODEL — SPLIT EVALUATION BY WEEKLY OPEN REGIME (3-Yr WF 2023-2025)
+============================================================================================================================
+
+  --- Profile: W7_PerACZ+HiMFE (Top-8% + FXBuf=0.45 | Standalone Slice Portfolio) ---
+  Strategy / Slice                             |    N |   WR% |    AvgR |    TotR |    PF | DD(R) |   Cal |  Shrp |   Ret% |   DD% |  ExCryp | PosF | RankIC
+  --------------------------------------------------------------------------------------------------------------------------------
+  ALL Setups (Baseline)                        |  954 |  51.9 | +0.1248 |  +119.1 |  1.28 |  25.0 |  4.76 | +1.29 | +76.4% | 11.8% |  +86.1R | 4/4 | +0.0147
+  Above Weekly Open (level > wopen)            |  585 |  53.7 | +0.1106 |   +64.7 |  1.25 |  12.0 |  5.40 | +0.93 | +36.0% |  6.3% |  +47.6R | 4/4 | +0.0278
+  Below Weekly Open (level <= wopen)           |  379 |  49.1 | +0.1500 |   +56.8 |  1.32 |  21.1 |  2.70 | +0.94 | +31.2% | 10.5% |  +40.9R | 4/4 | -0.0044
+  2x2: BUY  Above WO (Aligned)                 |  421 |  51.8 | +0.1038 |   +43.7 |  1.24 |  17.5 |  2.50 | +0.77 | +23.1% |  8.6% |  +33.3R | 4/4 | +0.0227
+  2x2: BUY  Below WO (Counter)                 |  153 |  52.3 | +0.1338 |   +20.5 |  1.30 |  13.5 |  1.52 | +0.63 | +10.4% |  6.5% |  +24.5R | 4/4 | +0.0019
+  2x2: SELL Above WO (Counter)                 |  168 |  57.1 | +0.1155 |   +19.4 |  1.28 |   9.3 |  2.09 | +0.55 |  +9.6% |  4.5% |  +13.1R | 3/4 | +0.0255
+  2x2: SELL Below WO (Aligned)                 |  230 |  46.5 | +0.1510 |   +34.7 |  1.30 |  19.1 |  1.82 | +0.70 | +17.9% | 10.0% |  +15.9R | 3/4 | -0.0054
+  Aligned WO (BUY Above + SELL Below)          |  649 |  50.1 | +0.1239 |   +80.4 |  1.27 |  25.1 |  3.21 | +1.08 | +46.6% | 12.7% |  +51.2R | 4/4 | +0.0116
+  Counter WO (BUY Below + SELL Above)          |  320 |  55.0 | +0.1255 |   +40.2 |  1.29 |  21.3 |  1.88 | +0.80 | +21.2% | 10.2% |  +37.9R | 4/4 | +0.0162
+
+  Unified Portfolio Trade Attribution (W7_PerACZ+HiMFE, Total Taken N=954):
+    Above WO        : N= 580 (60.8%) | WR= 53.5% | AvgR=+0.1029 | SumR=  +59.7R | PF=1.24
+    Below WO        : N= 374 (39.2%) | WR= 49.5% | AvgR=+0.1588 | SumR=  +59.4R | PF=1.34
+    Aligned WO      : N= 644 (67.5%) | WR= 50.0% | AvgR=+0.1194 | SumR=  +76.9R | PF=1.26
+    Counter WO      : N= 310 (32.5%) | WR= 55.8% | AvgR=+0.1361 | SumR=  +42.2R | PF=1.32
+    BUY Above WO    : N= 417 (43.7%) | WR= 51.8% | AvgR=+0.0980 | SumR=  +40.9R | PF=1.22
+    BUY Below WO    : N= 147 (15.4%) | WR= 53.7% | AvgR=+0.1591 | SumR=  +23.4R | PF=1.37
+    SELL Above WO   : N= 163 (17.1%) | WR= 57.7% | AvgR=+0.1154 | SumR=  +18.8R | PF=1.28
+    SELL Below WO   : N= 227 (23.8%) | WR= 46.7% | AvgR=+0.1587 | SumR=  +36.0R | PF=1.32
+
+  --- Profile: W5_Hyb50+EqQuad (Top-8% + FXBuf=0.45 | Standalone Slice Portfolio) ---
+  Strategy / Slice                             |    N |   WR% |    AvgR |    TotR |    PF | DD(R) |   Cal |  Shrp |   Ret% |   DD% |  ExCryp | PosF | RankIC
+  --------------------------------------------------------------------------------------------------------------------------------
+  ALL Setups (Baseline)                        | 1045 |  50.1 | +0.1294 |  +135.2 |  1.28 |  29.2 |  4.63 | +1.30 | +90.1% | 14.4% | +121.4R | 4/4 | +0.0404
+  Above Weekly Open (level > wopen)            |  630 |  52.9 | +0.1321 |   +83.2 |  1.30 |  17.0 |  4.88 | +1.11 | +48.9% |  9.3% |  +73.3R | 4/4 | +0.0556
+  Below Weekly Open (level <= wopen)           |  426 |  46.5 | +0.1294 |   +55.1 |  1.26 |  24.3 |  2.26 | +0.82 | +29.7% | 11.5% |  +51.2R | 4/4 | +0.0176
+  2x2: BUY  Above WO (Aligned)                 |  463 |  51.8 | +0.0950 |   +44.0 |  1.22 |  23.8 |  1.85 | +0.73 | +23.1% | 11.8% |  +40.9R | 4/4 | +0.0501
+  2x2: BUY  Below WO (Counter)                 |  168 |  54.8 | +0.2942 |   +49.4 |  1.71 |   9.3 |  5.30 | +1.12 | +27.2% |  4.6% |  +52.3R | 4/4 | +0.0320
+  2x2: SELL Above WO (Counter)                 |  177 |  54.2 | +0.1990 |   +35.2 |  1.44 |  12.0 |  2.93 | +0.85 | +18.4% |  5.9% |  +28.8R | 3/4 | +0.0520
+  2x2: SELL Below WO (Aligned)                 |  264 |  41.3 | +0.0173 |    +4.6 |  1.03 |  25.9 |  0.18 | +0.09 |  +1.4% | 13.1% |   -2.1R | 1/4 | +0.0099
+  Aligned WO (BUY Above + SELL Below)          |  724 |  48.1 | +0.0698 |   +50.5 |  1.15 |  30.8 |  1.64 | +0.65 | +26.1% | 14.6% |  +40.7R | 4/4 | +0.0343
+  Counter WO (BUY Below + SELL Above)          |  344 |  54.6 | +0.2471 |   +85.0 |  1.57 |  15.6 |  5.46 | +1.37 | +50.9% |  7.5% |  +81.4R | 4/4 | +0.0452
+
+  Unified Portfolio Trade Attribution (W5_Hyb50+EqQuad, Total Taken N=1045):
+    Above WO        : N= 624 (59.7%) | WR= 52.6% | AvgR=+0.1258 | SumR=  +78.5R | PF=1.28
+    Below WO        : N= 421 (40.3%) | WR= 46.6% | AvgR=+0.1347 | SumR=  +56.7R | PF=1.27
+    Aligned WO      : N= 714 (68.3%) | WR= 47.9% | AvgR=+0.0696 | SumR=  +49.7R | PF=1.15
+    Counter WO      : N= 331 (31.7%) | WR= 55.0% | AvgR=+0.2584 | SumR=  +85.5R | PF=1.60
+    BUY Above WO    : N= 455 (43.5%) | WR= 51.6% | AvgR=+0.0941 | SumR=  +42.8R | PF=1.21
+    BUY Below WO    : N= 162 (15.5%) | WR= 54.9% | AvgR=+0.3079 | SumR=  +49.9R | PF=1.74
+    SELL Above WO   : N= 169 (16.2%) | WR= 55.0% | AvgR=+0.2110 | SumR=  +35.7R | PF=1.47
+    SELL Below WO   : N= 259 (24.8%) | WR= 41.3% | AvgR=+0.0264 | SumR=   +6.8R | PF=1.05
+
+============================================================================================================================
+EXPERIMENT B: HARD / SOFT WEEKLY-OPEN FILTER ON UNIFIED MODEL (3-Yr WF 2023-2025)
+============================================================================================================================
+
+  --- Profile: W7_PerACZ+HiMFE ---
+  Strategy / Slice                             |    N |   WR% |    AvgR |    TotR |    PF | DD(R) |   Cal |  Shrp |   Ret% |   DD% |  ExCryp | PosF
+  ------------------------------------------------------------------------------------------------------------------------
+  W7 Baseline (All Trades)                     |  954 |  51.9 | +0.1248 |  +119.1 |  1.28 |  25.0 |  4.76 | +1.29 | +76.4% | 11.8% |  +86.1R | 4/4
+      Folds: F1:+3.0R | F2:+49.7R | F3:+28.8R | F4:+37.6R
+  W7 + Aligned-WO Only                         |  649 |  50.1 | +0.1239 |   +80.4 |  1.27 |  25.1 |  3.21 | +1.08 | +46.6% | 12.7% |  +51.2R | 4/4
+      Folds: F1:+1.2R | F2:+38.0R | F3:+27.8R | F4:+13.5R
+  W7 + Counter-WO Hurdle (+0.25)               |  781 |  51.5 | +0.1480 |  +115.6 |  1.33 |  25.1 |  4.61 | +1.32 | +73.9% | 11.8% |  +91.9R | 4/4
+      Folds: F1:+4.7R | F2:+41.7R | F3:+29.9R | F4:+39.2R
+  W7 + Counter-WO Hurdle (+0.50)               |  697 |  50.1 | +0.0997 |   +69.5 |  1.22 |  25.1 |  2.77 | +0.92 | +38.8% | 12.7% |  +41.8R | 4/4
+      Folds: F1:+2.0R | F2:+37.5R | F3:+14.6R | F4:+15.5R
+  W7 + Above-WO Only                           |  585 |  53.7 | +0.1106 |   +64.7 |  1.25 |  12.0 |  5.40 | +0.93 | +36.0% |  6.3% |  +47.6R | 4/4
+      Folds: F1:+2.8R | F2:+24.3R | F3:+9.8R | F4:+27.9R
+  W7 + Below-WO Only                           |  379 |  49.1 | +0.1500 |   +56.8 |  1.32 |  21.1 |  2.70 | +0.94 | +31.2% | 10.5% |  +40.9R | 4/4
+      Folds: F1:+0.2R | F2:+25.4R | F3:+21.8R | F4:+9.4R
+  W7 + Counter-WO Only                         |  320 |  55.0 | +0.1255 |   +40.2 |  1.29 |  21.3 |  1.88 | +0.80 | +21.2% | 10.2% |  +37.9R | 4/4
+      Folds: F1:+1.8R | F2:+9.1R | F3:+5.5R | F4:+23.8R
+
+  --- Profile: W5_Hyb50+EqQuad ---
+  Strategy / Slice                             |    N |   WR% |    AvgR |    TotR |    PF | DD(R) |   Cal |  Shrp |   Ret% |   DD% |  ExCryp | PosF
+  ------------------------------------------------------------------------------------------------------------------------
+  W5 Baseline (All Trades)                     | 1045 |  50.1 | +0.1294 |  +135.2 |  1.28 |  29.2 |  4.63 | +1.30 | +90.1% | 14.4% | +121.4R | 4/4
+      Folds: F1:+12.7R | F2:+29.0R | F3:+50.1R | F4:+43.4R
+  W5 + Aligned-WO Only                         |  724 |  48.1 | +0.0698 |   +50.5 |  1.15 |  30.8 |  1.64 | +0.65 | +26.1% | 14.6% |  +40.7R | 4/4
+      Folds: F1:+5.0R | F2:+3.0R | F3:+40.5R | F4:+2.1R
+  W5 + Counter-WO Hurdle (+0.25)               |  869 |  49.7 | +0.0759 |   +65.9 |  1.16 |  29.2 |  2.26 | +0.78 | +35.8% | 14.5% |  +60.1R | 4/4
+      Folds: F1:+8.1R | F2:+10.3R | F3:+43.8R | F4:+3.8R
+  W5 + Counter-WO Hurdle (+0.50)               |  777 |  48.4 | +0.0647 |   +50.3 |  1.14 |  28.0 |  1.79 | +0.63 | +25.9% | 13.9% |  +41.5R | 4/4
+      Folds: F1:+5.7R | F2:+10.4R | F3:+33.0R | F4:+1.2R
+  W5 + Above-WO Only                           |  630 |  52.9 | +0.1321 |   +83.2 |  1.30 |  17.0 |  4.88 | +1.11 | +48.9% |  9.3% |  +73.3R | 4/4
+      Folds: F1:+8.9R | F2:+7.4R | F3:+31.4R | F4:+35.5R
+  W5 + Below-WO Only                           |  426 |  46.5 | +0.1294 |   +55.1 |  1.26 |  24.3 |  2.26 | +0.82 | +29.7% | 11.5% |  +51.2R | 4/4
+      Folds: F1:+3.8R | F2:+21.3R | F3:+22.8R | F4:+7.2R
+  W5 + Counter-WO Only                         |  344 |  54.6 | +0.2471 |   +85.0 |  1.57 |  15.6 |  5.46 | +1.37 | +50.9% |  7.5% |  +81.4R | 4/4
+      Folds: F1:+7.7R | F2:+23.7R | F3:+14.1R | F4:+39.5R
+
+============================================================================================================================
+EXPERIMENT C: SEPARATE QUAD MODELS TRAINED & CALIBRATED INDEPENDENTLY (3-Yr WF 2023-2025)
+============================================================================================================================
+
+  [C1] Training Separate Above-WO vs Below-WO Quad Models (4 Folds x 2 Models x 3 Seeds)...
+  [Split F1_2023_Q1Q3] AboveWO: tr=7,407 va=1,443 oo=2,181 (th8_W7=+1.0691) | BelowWO: tr=5,463 va=1,155 oo=1,673 (th8_W7=+0.9204)
+  [Split F2_23Q4_24Q2] AboveWO: tr=9,570 va=1,443 oo=2,297 (th8_W7=+0.9852) | BelowWO: tr=7,200 va=1,111 oo=1,394 (th8_W7=+0.9501)
+  [Split F3_24Q3_25Q1] AboveWO: tr=11,777 va=1,558 oo=2,061 (th8_W7=+1.0081) | BelowWO: tr=8,864 va= 850 oo=1,553 (th8_W7=+1.0300)
+  [Split F4_2025_Q2Q4] AboveWO: tr=14,067 va=1,314 oo=2,359 (th8_W7=+0.8820) | BelowWO: tr=10,247 va=1,008 oo=1,501 (th8_W7=+0.9544)
+  Separate (AboveWO vs BelowWO) 4-Fold WF finished in 132.8s.
+
+  [C2] Training Separate Aligned-WO vs Counter-WO Quad Models (4 Folds x 2 Models x 3 Seeds)...
+  [Split F1_2023_Q1Q3] AlignedWO: tr=7,782 va=1,518 oo=2,345 (th8_W7=+0.9841) | CounterWO: tr=5,088 va=1,080 oo=1,509 (th8_W7=+1.0205)
+  [Split F2_23Q4_24Q2] AlignedWO: tr=10,085 va=1,566 oo=2,205 (th8_W7=+1.0034) | CounterWO: tr=6,685 va= 988 oo=1,486 (th8_W7=+0.9069)
+  [Split F3_24Q3_25Q1] AlignedWO: tr=12,411 va=1,458 oo=2,099 (th8_W7=+1.0075) | CounterWO: tr=8,230 va= 950 oo=1,515 (th8_W7=+0.9508)
+  [Split F4_2025_Q2Q4] AlignedWO: tr=14,614 va=1,342 oo=2,240 (th8_W7=+0.9144) | CounterWO: tr=9,700 va= 980 oo=1,620 (th8_W7=+0.9378)
+  Separate (AlignedWO vs CounterWO) 4-Fold WF finished in 121.4s.
+
+  --- Experiment C Comparison: W7_PerACZ+HiMFE (Top-8% + FXBuf=0.45) ---
+  Strategy / Slice                             |    N |   WR% |    AvgR |    TotR |    PF | DD(R) |   Cal |  Shrp |   Ret% |   DD% |  ExCryp | PosF
+  ------------------------------------------------------------------------------------------------------------------------
+  Unified Model (All Trades)                   |  954 |  51.9 | +0.1248 |  +119.1 |  1.28 |  25.0 |  4.76 | +1.29 | +76.4% | 11.8% |  +86.1R | 4/4
+      Folds: F1:+3.0R | F2:+49.7R | F3:+28.8R | F4:+37.6R
+  Combined Separate: Above-WO + Below-WO Models |  961 |  52.3 | +0.1365 |  +131.2 |  1.31 |  24.8 |  5.28 | +1.48 | +87.1% | 12.4% | +115.1R | 3/4
+      Folds: F1:-19.8R | F2:+74.3R | F3:+32.6R | F4:+44.1R
+  Combined Separate: Aligned-WO + Counter-WO   |  931 |  49.1 | +0.0403 |   +37.5 |  1.08 |  32.8 |  1.15 | +0.45 | +17.8% | 15.2% |  +31.9R | 3/4
+      Folds: F1:-6.3R | F2:+28.1R | F3:+5.6R | F4:+10.2R
+    Unified -> Above-WO Slice Only             |  585 |  53.7 | +0.1106 |   +64.7 |  1.25 |  12.0 |  5.40 | +0.93 | +36.0% |  6.3% |  +47.6R | 4/4
+    Separate -> Dedicated Above-WO Model Only  |  579 |  52.7 | +0.0816 |   +47.2 |  1.19 |  20.4 |  2.32 | +0.70 | +24.6% |  9.8% |  +33.7R | 3/4
+    Unified -> Below-WO Slice Only             |  379 |  49.1 | +0.1500 |   +56.8 |  1.32 |  21.1 |  2.70 | +0.94 | +31.2% | 10.5% |  +40.9R | 4/4
+    Separate -> Dedicated Below-WO Model Only  |  387 |  52.2 | +0.2332 |   +90.2 |  1.54 |  20.0 |  4.50 | +1.59 | +54.9% | 10.0% |  +87.6R | 4/4
+    Unified -> Aligned-WO Slice Only           |  649 |  50.1 | +0.1239 |   +80.4 |  1.27 |  25.1 |  3.21 | +1.08 | +46.6% | 12.7% |  +51.2R | 4/4
+    Separate -> Dedicated Aligned-WO Model Only |  536 |  45.9 | -0.0560 |   -30.0 |  0.89 |  51.9 | -0.58 | -0.53 | -14.9% | 23.5% |  -26.5R | 1/4
+    Unified -> Counter-WO Slice Only           |  320 |  55.0 | +0.1255 |   +40.2 |  1.29 |  21.3 |  1.88 | +0.80 | +21.2% | 10.2% |  +37.9R | 4/4
+    Separate -> Dedicated Counter-WO Model Only |  406 |  52.7 | +0.1673 |   +67.9 |  1.39 |  19.4 |  3.50 | +1.13 | +38.7% |  9.3% |  +59.2R | 3/4
+
+  RankIC Comparison (W7_PerACZ+HiMFE, Spearman vs R_be1_lk2_eod):
+    Above WO    : Unified RankIC = +0.0278 | Separate Specialist RankIC = +0.0117 | Delta = -0.0161
+    Below WO    : Unified RankIC = -0.0044 | Separate Specialist RankIC = +0.0079 | Delta = +0.0122
+    Aligned WO  : Unified RankIC = +0.0116 | Separate Specialist RankIC = +0.0042 | Delta = -0.0074
+    Counter WO  : Unified RankIC = +0.0162 | Separate Specialist RankIC = +0.0118 | Delta = -0.0044
+
+  --- Experiment C Comparison: W5_Hyb50+EqQuad (Top-8% + FXBuf=0.45) ---
+  Strategy / Slice                             |    N |   WR% |    AvgR |    TotR |    PF | DD(R) |   Cal |  Shrp |   Ret% |   DD% |  ExCryp | PosF
+  ------------------------------------------------------------------------------------------------------------------------
+  Unified Model (All Trades)                   | 1045 |  50.1 | +0.1294 |  +135.2 |  1.28 |  29.2 |  4.63 | +1.30 | +90.1% | 14.4% | +121.4R | 4/4
+      Folds: F1:+12.7R | F2:+29.0R | F3:+50.1R | F4:+43.4R
+  Combined Separate: Above-WO + Below-WO Models | 1049 |  51.8 | +0.1502 |  +157.5 |  1.34 |  28.7 |  5.49 | +1.46 | +112.1% | 13.9% | +134.8R | 3/4
+      Folds: F1:-11.1R | F2:+102.5R | F3:+29.7R | F4:+36.4R
+  Combined Separate: Aligned-WO + Counter-WO   | 1038 |  50.2 | +0.0797 |   +82.7 |  1.17 |  29.9 |  2.77 | +0.89 | +46.9% | 14.4% |  +65.0R | 3/4
+      Folds: F1:-0.6R | F2:+38.6R | F3:+15.9R | F4:+28.8R
+    Unified -> Above-WO Slice Only             |  630 |  52.9 | +0.1321 |   +83.2 |  1.30 |  17.0 |  4.88 | +1.11 | +48.9% |  9.3% |  +73.3R | 4/4
+    Separate -> Dedicated Above-WO Model Only  |  640 |  52.7 | +0.1259 |   +80.6 |  1.29 |  17.5 |  4.61 | +0.98 | +46.7% |  8.4% |  +60.3R | 3/4
+    Unified -> Below-WO Slice Only             |  426 |  46.5 | +0.1294 |   +55.1 |  1.26 |  24.3 |  2.26 | +0.82 | +29.7% | 11.5% |  +51.2R | 4/4
+    Separate -> Dedicated Below-WO Model Only  |  416 |  50.5 | +0.1913 |   +79.6 |  1.43 |  23.1 |  3.44 | +1.09 | +46.5% | 11.4% |  +77.1R | 3/4
+    Unified -> Aligned-WO Slice Only           |  724 |  48.1 | +0.0698 |   +50.5 |  1.15 |  30.8 |  1.64 | +0.65 | +26.1% | 14.6% |  +40.7R | 4/4
+    Separate -> Dedicated Aligned-WO Model Only |  578 |  48.8 | +0.0140 |    +8.1 |  1.03 |  32.4 |  0.25 | +0.14 |  +2.8% | 15.4% |   +1.8R | 2/4
+    Unified -> Counter-WO Slice Only           |  344 |  54.6 | +0.2471 |   +85.0 |  1.57 |  15.6 |  5.46 | +1.37 | +50.9% |  7.5% |  +81.4R | 4/4
+    Separate -> Dedicated Counter-WO Model Only |  471 |  51.4 | +0.1487 |   +70.0 |  1.33 |  23.9 |  2.93 | +0.94 | +39.7% | 11.3% |  +59.1R | 3/4
+
+  RankIC Comparison (W5_Hyb50+EqQuad, Spearman vs R_be1_lk2_eod):
+    Above WO    : Unified RankIC = +0.0556 | Separate Specialist RankIC = +0.0385 | Delta = -0.0170
+    Below WO    : Unified RankIC = +0.0176 | Separate Specialist RankIC = +0.0282 | Delta = +0.0105
+    Aligned WO  : Unified RankIC = +0.0343 | Separate Specialist RankIC = +0.0256 | Delta = -0.0087
+    Counter WO  : Unified RankIC = +0.0452 | Separate Specialist RankIC = +0.0360 | Delta = -0.0092
+
+============================================================================================================================
+Completed full Weekly Open ML Ablation Study in 368.9s.
+============================================================================================================================
